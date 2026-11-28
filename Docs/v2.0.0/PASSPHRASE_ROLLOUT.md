@@ -691,16 +691,18 @@ confirm step. *2026-11-28:* §2.2's word list replaces that commit.
 
 **Design, decided 2026-11-28 by the owner** (`decisions.md`, "The phrase entry screen: a keyboard, then a word list,
 2026-11-28"), superseding 13a. Mockup: [`mockups/passphrase-entry.html`](mockups/passphrase-entry.html).
-- **Keys.** In-app keys in US QWERTY order, three rows, with delete at the end of the third. The keys never move.
-  Letters that no list word continues with are dimmed and can't be tapped, so an impossible prefix can't be typed.
-  A slip to a neighbouring letter that some word does continue with is still taken (the UX review's 5c); the
-  prefix line shows it.
-- **Prefix.** The letters typed so far show above the keys.
-- **Word list.** Once 16 or fewer words share the prefix, the keys give way to those words in two columns, plus
-  delete. One tap enters the word, and the keys come back for the next one. Nothing commits on its own, so typing
-  past a word's unique prefix can't spill into the next word (5b).
-- **Delete** removes a letter within a word, and the last entered word at a word boundary (5d).
-- **Dots.** Entered words show only as dots. No key or word has a pressed state. Haptics: a tick per letter and a
+- **Layout.** A title with **Undo word**, a row of 7 word slots, then one pane holding the keys or the word list,
+  with the prefix and **↑ Up** in its header, then Unlock.
+- **Keys.** In-app keys in US QWERTY order, three rows. The keys never move. Letters that no list word continues
+  with are dimmed and can't be tapped, so an impossible prefix can't be typed. A slip to a neighbouring letter that
+  some word does continue with is still taken (the UX review's 5c); the pane's header shows it.
+- **Prefix.** The letters typed so far, and how many words share them, show in the pane's header.
+- **Word list.** Once 16 or fewer words share the prefix, the keys give way to those words as cards in two
+  columns, each with its index in the list. One tap enters the word, and the keys come back for the next one.
+  Nothing commits on its own, so typing past a word's unique prefix can't spill into the next word (5b).
+- **Taking back** (5d). ↑ Up removes the last letter, from the keys or the list. Undo word clears the word in
+  progress, or the last word entered when none is.
+- **Dots.** Entered words show only as dots in their slots. No key or word has a pressed state. Haptics: a tick per letter and a
   firmer tap per word; with haptics off, the prefix and the list still show progress (5f).
 - **Taps.** A mean of 4.38 per word, a median of 4, at most 7: about 31 for 7 words, against 37 for the 2026-10-19
   design (§2.1).
@@ -713,8 +715,8 @@ confirm step. *2026-11-28:* §2.2's word list replaces that commit.
   same in every space, so it shows nothing about other spaces.
 - **VoiceOver** (13b) behaves as it does in iOS's own password fields. It now reads the listed words aloud as well
   as keys, so the setup screen's headphones suggestion to VoiceOver users matters more.
-- **Fit.** In the mockup, the list's 9 rows of 46 pt fit an iPhone 17 Pro. An iPhone SE needs a smaller header above the keys;
-  to be checked in the Simulator when built.
+- **Fit.** In the mockup, the list's 8 rows of 52 pt fit an iPhone 17 Pro. An iPhone SE needs a smaller header
+  above the pane; to be checked in the Simulator when built.
 - **Not chosen,** with mockups made on the way: a word list showing only each word's length and last letter (in
   this layout the tag names the word for 86% of words); a radial dial of 8 × 9 × 9 × 12 sectors, 4 taps a word
   (its leaf ring needs an 8 pt font for 9-letter words); a fixed circular letter dial (letters are slow to find in

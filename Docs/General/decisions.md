@@ -1870,12 +1870,13 @@ show where the user is in a word. The UX review's finding 5 (PR #220) found the 
 no partial-word indicator (5e) and gives nothing with haptics off (5f).
 
 **Decision:**
-- **Keys.** The app's own keyboard in US QWERTY order, three rows, with delete at the end of the third. Letters that
-  no list word continues with are dimmed and can't be tapped. The keys never move.
-- **The prefix** typed so far shows above the keys.
-- **The word list.** Once 16 or fewer words share the prefix, the keys give way to those words in two columns, plus
-  delete. One tap enters the word, and the keys come back for the next one. No word commits on its own.
-- **Delete** removes a letter within a word, and the last entered word at a word boundary.
+- **Keys.** The app's own keyboard in US QWERTY order, three rows, in one pane below a row of 7 word slots. Letters
+  that no list word continues with are dimmed and can't be tapped. The keys never move.
+- **The prefix** typed so far, and how many words share it, shows in the pane's header.
+- **The word list.** Once 16 or fewer words share the prefix, the keys give way to those words as cards in two
+  columns. One tap enters the word, and the keys come back for the next one. No word commits on its own.
+- **Taking back.** ↑ Up, in the pane's header, removes the last letter. Undo word, by the title, clears the word in
+  progress, or the last word entered when none is.
 - **Entered words show only as dots.** No key or word has a pressed state. Haptics: a tick per letter, a firmer tap
   per word.
 - **Words.** The EFF list less its 4 hyphenated words, which the generator never picks (decision 12): 7,772 words,
@@ -1895,8 +1896,8 @@ space, so it shows nothing about other spaces.
 
 **Consequences:**
 - VoiceOver reads the listed words aloud as well as keys, so the headphones suggestion (13b) matters more.
-- A slip to a neighbouring letter that some word continues with is still taken (5c); the prefix line shows it.
-- In the mockup the list fits an iPhone 17 Pro at 46 pt rows. An iPhone SE needs a smaller header; to be checked in
+- A slip to a neighbouring letter that some word continues with is still taken (5c); the pane's header shows it.
+- In the mockup the list fits an iPhone 17 Pro at 52 pt rows. An iPhone SE needs a smaller header; to be checked in
   the Simulator when built.
 
 **Not chosen:**

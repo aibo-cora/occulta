@@ -303,8 +303,9 @@ list of up to 16 words to tap.
   shielding guidance.
 - **5b: closed another way.** No word commits on its own: the user taps it in the list, so typing on can't spill
   into the next word, and no "next word" key is needed. About 31 taps a phrase, not 44.
-- **5c:** still true. §2.2 no longer says a typo can't happen, and the prefix line shows a slip.
-- **5d:** delete removes a letter within a word, and the last word at a word boundary; Unlock is explicit. A
+- **5c:** still true. §2.2 no longer says a typo can't happen, and the pane's header shows a slip.
+- **5d:** ↑ Up removes a letter; Undo word clears the word in progress, or the last word entered; Unlock is
+  explicit. A
   clear-all and press-and-hold on the dots: open, needs a decision.
 - **5e and 5f: closed.** The prefix shows the partial word, and the prefix and list show progress with haptics off.
 
