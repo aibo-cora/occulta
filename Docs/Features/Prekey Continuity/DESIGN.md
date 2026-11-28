@@ -278,8 +278,9 @@ key is gone once used. The matrix's promise, every order matching in-order deliv
 merged 2026-11-09) needed the first message after a pairing to be routed by the pairing's label rather than by identity
 key, which took a batch at the exchange. It delivered this section in a different shape from the design below:
 - *Wire.* Each phone's identity message carries `Exchange.pairing`: its batch (15 one-time keys and a last-resort key),
-  its two pair keys and, where it has one, an ML-DSA-87 key. A phone sends all of it or none. A 2.0.0 phone sends none,
-  and the pairing keeps the old form (§5).
+  its two pair keys and, where it has one, an ML-DSA-87 key. A phone sends all of it or none. A 2.0.0 phone sends none:
+  2.0.1 to 2.0.4 pair with it in the old form (§5), and from 2.0.5 the exchange refuses any phone older than 2.0.5
+  (Bug 198), so a new pairing takes the old form only when a phone couldn't make its batch.
 - *Generation.* Our batch is made as Enclave blobs when the peer connects and held in memory in `PairingOffer`. Nothing
   reaches the keychain or the store before `save()`, so a cancelled exchange leaves nothing (`KeyExchangeTeardownTests`).
 - *Install.* At `save()`, `installPairingPrekeys` (`Contact+Manager+Pairing.swift`) puts our batch in as pending and
