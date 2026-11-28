@@ -1870,7 +1870,7 @@ show where the user is in a word. The UX review's finding 5 (PR #220) found the 
 no partial-word indicator (5e) and gives nothing with haptics off (5f).
 
 **Decision:**
-- **Keys.** The app's own keyboard in US QWERTY order, three rows, frosted glass with a cyan rim, in one pane below
+- **Keys.** The app's own keyboard in US QWERTY order, three rows, frosted glass with an `occultaAccent` rim, in one pane below
   a row of 7 word slots. Letters
   that no list word continues with are dimmed and can't be tapped. The keys never move.
 - **The prefix** typed so far, and how many words share it, shows in the pane's header.
@@ -1879,7 +1879,7 @@ no partial-word indicator (5e) and gives nothing with haptics off (5f).
 - **Taking back.** ↑ Up, in the pane's header, removes the last letter. Undo word, by the title, clears the word in
   progress, or the last word entered when none is.
 - **Entered words show only as dots.** Each slot lights up as its word goes in, in a rainbow colour fixed by its
-  position (red to violet), never by the word. No key or word has a pressed state. Haptics: a tick per letter, a firmer tap
+  position (iOS's system red to purple), never by the word. No key or word has a pressed state. Haptics: a tick per letter, a firmer tap
   per word.
 - **Words.** The EFF list less its 4 hyphenated words, which the generator never picks (decision 12): 7,772 words,
   90.47 bits for 7. The KDF's input stays each word's index in the bundled list.

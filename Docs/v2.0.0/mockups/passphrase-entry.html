@@ -10,20 +10,26 @@
     its 4 hyphenated words, in its own order. Only the phone frame is the design; the panel beside it is for trying it.
   -->
   <style>
+    /* Occulta's own palette: Contacts+DesignTokens.swift, and iOS's dark-mode system colours. */
     :root {
-      --bg-void: #050811; --bg-chassis: #0B1020; --bg-screen: #070B16;
-      --bg-surface: rgba(15, 23, 42, 0.78);
-      --border-subtle: rgba(148, 163, 184, 0.16);
-      --cyan: #38BDF8; --cyan-glow: rgba(56, 189, 248, 0.35);
-      --emerald: #10B981; --amber: #F59E0B;
-      --text-primary: #F8FAFC; --text-secondary: #94A3B8; --text-muted: #64748B;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --accent: #D34F2C;                                   /* Color.occultaAccent */
+      --accent-soft: rgba(211, 79, 44, 0.16);
+      --verified: #2E7D5B;                                 /* Color.occultaVerified */
+      --warn: #C08A2B;                                     /* Color.occultaWarn */
+      --bg: #000000;                                       /* the lock screen, as PINEntry */
+      --bg-grouped: #1C1C1E;                               /* secondarySystemBackground */
+      --fill: rgba(118, 118, 128, 0.24);                   /* tertiarySystemFill */
+      --fill-2: rgba(118, 118, 128, 0.16);                 /* quaternary */
+      --separator: rgba(84, 84, 88, 0.65);                 /* separator */
+      --label: #FFFFFF;
+      --label-2: rgba(235, 235, 245, 0.6);                 /* secondaryLabel */
+      --label-3: rgba(235, 235, 245, 0.3);                 /* tertiaryLabel */
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
     body {
-      background: var(--bg-void) radial-gradient(circle at 50% 15%, rgba(56, 189, 248, 0.1), transparent 55%);
-      color: var(--text-primary); font-family: var(--font-sans); min-height: 100vh;
+      background: #0B0B0D; color: var(--label); font-family: var(--font-sans); min-height: 100vh;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       padding: 16px; gap: 24px; overflow-x: hidden;
     }
@@ -32,88 +38,90 @@
     /* ---- panel beside the phone, for trying the design ---- */
     .side { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 12px; order: 2; }
     @media (min-width: 900px) { .side { order: 1; } }
-    .card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 20px; padding: 16px 18px; }
-    .eyebrow { font-family: var(--font-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--cyan); }
+    .card { background: var(--bg-grouped); border-radius: 14px; padding: 16px 18px; }
+    .eyebrow { font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--accent); }
     .card h1 { font-size: 17px; font-weight: 700; margin-top: 6px; }
-    .card p, .card li { font-size: 12px; line-height: 1.55; color: var(--text-secondary); }
+    .card p, .card li { font-size: 13px; line-height: 1.5; color: var(--label-2); }
     .card p { margin-top: 6px; }
     .card ul { margin: 8px 0 0 16px; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; }
-    .stat { background: rgba(2, 6, 23, 0.6); border: 1px solid rgba(51, 65, 85, 0.6); border-radius: 12px; padding: 8px; text-align: center; }
+    .stat { background: var(--fill-2); border-radius: 8px; padding: 8px; text-align: center; }
     .stat b { display: block; font-family: var(--font-mono); font-size: 16px; }
-    .stat span { font-size: 10px; color: var(--text-muted); }
+    .stat span { font-size: 10px; color: var(--label-2); }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-    .chip { font-family: var(--font-mono); font-size: 10.5px; padding: 3px 7px; border-radius: 6px; background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(71, 85, 105, 0.5); color: #CBD5E1; }
-    .chip.now { background: rgba(56, 189, 248, 0.2); border-color: var(--cyan); color: #fff; font-weight: 700; }
-    .chip.done { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #6EE7B7; }
-    .chip.miss { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.45); color: #FECDD3; }
+    .chip { font-family: var(--font-mono); font-size: 10px; padding: 3px 7px; border-radius: 4px; background: var(--fill); color: var(--label-2); }
+    .chip.now { background: var(--accent); color: #fff; font-weight: 700; }
+    .chip.done { background: var(--verified); color: #fff; }
+    .chip.miss { background: var(--warn); color: #fff; }
     .row-btns { display: flex; gap: 8px; margin-top: 12px; }
-    .btn { flex: 1; padding: 9px 12px; border-radius: 12px; font-size: 11.5px; font-weight: 600; cursor: pointer; border: 1px solid var(--border-subtle); background: rgba(30, 41, 59, 0.85); color: var(--text-primary); }
-    .btn.cyan { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.35); color: #BAE6FD; }
-    .result { margin-top: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); min-height: 16px; }
+    .btn { flex: 1; padding: 10px 12px; border-radius: 14px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; background: var(--fill); color: var(--label); }
+    .btn.cyan { background: var(--accent); color: #fff; }
+    .result { margin-top: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--label-2); min-height: 16px; }
 
     /* ---- the phone: iPhone 17 Pro, 402 × 874 pt ---- */
-    .phone { width: 424px; max-width: 100%; height: 896px; max-height: 96vh; background: var(--bg-chassis); border-radius: 54px; padding: 11px; border: 1px solid rgba(148, 163, 184, 0.2); box-shadow: 0 30px 80px -15px rgba(0, 0, 0, 0.88), 0 0 60px -15px rgba(56, 189, 248, 0.16); order: 1; flex-shrink: 0; }
+    .phone { width: 424px; max-width: 100%; height: 896px; max-height: 96vh; background: #1A1A1C; border-radius: 54px; padding: 11px; box-shadow: 0 30px 80px -15px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.08); order: 1; flex-shrink: 0; }
     @media (min-width: 900px) { .phone { order: 2; } }
-    .screen { width: 100%; height: 100%; background: var(--bg-screen); border-radius: 44px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
-    .status { height: 54px; padding: 18px 30px 0; display: flex; justify-content: space-between; font-size: 15px; font-weight: 600; color: #E2E8F0; flex-shrink: 0; }
-    .island { width: 124px; height: 36px; background: #000; border-radius: 999px; margin-top: -7px; }
+    .screen { width: 100%; height: 100%; background: var(--bg); border-radius: 44px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+    .status { height: 54px; padding: 18px 30px 0; display: flex; justify-content: space-between; font-size: 15px; font-weight: 600; color: var(--label); flex-shrink: 0; }
+    .island { width: 124px; height: 36px; background: #000; border-radius: 999px; margin-top: -7px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
 
     .head { padding: 14px 16px 0; flex-shrink: 0; }
     .title-row { display: flex; align-items: center; justify-content: space-between; }
-    .title { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
-    .ghost-btn { font-family: var(--font-mono); font-size: 11px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.22); background: rgba(30, 41, 59, 0.7); color: var(--text-secondary); cursor: pointer; }
-    .ghost-btn:disabled { opacity: 0.3; cursor: default; }
-    .ghost-btn.cyan { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.1); color: var(--cyan); }
+    .title { font-size: 20px; font-weight: 600; }                 /* .title3, semibold, as PINEntry */
+    /* Capsule controls, as ComposeToggleV3: tertiarySystemFill, monospaced 11 pt. */
+    .ghost-btn { font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 6px 11px; border-radius: 999px; border: none; background: var(--fill); color: var(--label-2); cursor: pointer; }
+    .ghost-btn:disabled { opacity: 0.35; cursor: default; }
+    .ghost-btn.cyan { color: var(--accent); }
 
     .slots { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 14px; }
-    .slot { height: 50px; border-radius: 12px; border: 1px solid rgba(51, 65, 85, 0.8); background: rgba(15, 23, 42, 0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
-    .slot small { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); }
-    .slot b { font-size: 13px; line-height: 1; color: var(--text-muted); }
-    /* A locked slot lights in its own rainbow colour, set by its position (--c), never by the word. */
-    .slot.done { border-color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: 0 0 16px -2px color-mix(in srgb, var(--c) 55%, transparent), inset 0 0 12px -4px var(--c); }
-    .slot.done small { color: color-mix(in srgb, var(--c) 70%, white); }
-    .slot.done b { color: var(--c); text-shadow: 0 0 8px var(--c); }
-    .slot.now { border-color: var(--cyan); background: rgba(56, 189, 248, 0.08); box-shadow: 0 0 14px rgba(56, 189, 248, 0.18); }
-    .slot.now b { color: var(--cyan); letter-spacing: 0.1em; }
+    .slot { height: 50px; border-radius: 8px; background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--separator); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+    .slot small { font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: var(--label-3); }
+    .slot b { font-size: 13px; line-height: 1; color: var(--label-3); }
+    .slot.now { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-soft); }
+    .slot.now small, .slot.now b { color: var(--accent); }
+    .slot.now b { letter-spacing: 0.1em; }
+    /* A locked slot lights in its own colour, set by its position (--c), never by the word. */
+    .slot.done { background: color-mix(in srgb, var(--c) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 14px -4px var(--c); }
+    .slot.done small { color: color-mix(in srgb, var(--c) 65%, white); }
+    .slot.done b { color: var(--c); }
 
-    .pane { flex: 1; min-height: 0; margin: 14px 16px 0; border-radius: 20px; border: 1px solid rgba(148, 163, 184, 0.16); background: linear-gradient(180deg, rgba(15, 23, 42, 0.75), rgba(11, 17, 32, 0.9)); display: flex; flex-direction: column; padding: 12px; }
+    .pane { flex: 1; min-height: 0; margin: 14px 16px 0; border-radius: 14px; background: var(--bg-grouped); display: flex; flex-direction: column; padding: 12px; }
     .pane-head { display: flex; align-items: center; justify-content: space-between; height: 30px; flex-shrink: 0; }
-    .pane-title { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-secondary); }
-    .pane-title strong { color: var(--cyan); font-weight: 700; }
+    .pane-title { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--label-2); }
+    .pane-title strong { color: var(--accent); font-weight: 700; }
     .pane-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding-top: 10px; }
 
     .kb { display: flex; flex-direction: column; gap: 10px; }
     .kb-row { display: flex; justify-content: center; gap: 5px; }
-    /* Glass keys: frosted, with a cyan rim. Static: no pressed state. */
-    .key { width: calc((100% - 45px) / 10); height: 48px; border-radius: 11px; border: 1px solid rgba(56, 189, 248, 0.32); background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 14px -8px rgba(56, 189, 248, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-shadow: 0 0 10px rgba(56, 189, 248, 0.55); color: #F1F5F9; font-size: 20px; font-weight: 500; cursor: pointer; flex: none; }
-    .key.off { opacity: 0.18; cursor: default; }
-
+    /* Glass keys: frosted white, as PINEntry's keys, with a faint accent rim. Static: no pressed state. */
+    .key { width: calc((100% - 45px) / 10); height: 48px; border-radius: 10px; border: none; background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.08)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(211, 79, 44, 0.28), 0 6px 14px -9px rgba(211, 79, 44, 0.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: var(--label); font-size: 20px; font-weight: 400; cursor: pointer; flex: none; }
+    .key.off { opacity: 0.22; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); cursor: default; }
 
     .words { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; flex: 1; }
-    .word { position: relative; height: 52px; border-radius: 12px; border: 1px solid rgba(56, 189, 248, 0.35); background: linear-gradient(135deg, rgba(56, 189, 248, 0.1), rgba(16, 185, 129, 0.05)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02), 0 0 16px -6px rgba(56, 189, 248, 0.35); color: #F8FAFC; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; cursor: pointer; text-align: left; }
-    .word span { font-family: var(--font-mono); font-size: 16px; font-weight: 700; letter-spacing: 0.01em; }
-    .word small { font-family: var(--font-mono); font-size: 9.5px; color: rgba(110, 231, 183, 0.75); }
-    .word::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: var(--cyan); opacity: 0.7; }
+    .word { position: relative; height: 52px; border-radius: 14px; border: none; background: var(--fill); box-shadow: inset 0 0 0 1px rgba(211, 79, 44, 0.35); color: var(--label); display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 16px; cursor: pointer; text-align: left; }
+    .word span { font-size: 17px; font-weight: 600; }
+    .word small { font-family: var(--font-mono); font-size: 10px; color: var(--label-3); }
+    .word::before { content: ''; position: absolute; left: 0; top: 13px; bottom: 13px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
     /* No :active styling anywhere: a key or word looks the same before, during and after a tap. */
 
+    /* Primary button, as the app's: occultaAccent fill, white semibold, 14 pt radius. */
     .unlock-wrap { padding: 12px 16px 0; flex-shrink: 0; }
-    .unlock { width: 100%; height: 52px; border-radius: 16px; border: none; font-size: 16px; font-weight: 700; cursor: pointer; background: linear-gradient(135deg, var(--cyan), var(--emerald)); color: #030712; }
-    .unlock:disabled { opacity: 0.25; cursor: default; }
+    .unlock { width: 100%; height: 50px; border-radius: 14px; border: none; font-size: 16px; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; }
+    .unlock:disabled { background: var(--fill); color: var(--label-3); cursor: default; }
     .home { height: 34px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .home span { width: 134px; height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.35); }
+    .home span { width: 134px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.35); }
 
-    .busy, .opened { position: absolute; inset: 0; z-index: 10; background: var(--bg-screen); display: flex; flex-direction: column; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
-    .busy { align-items: center; justify-content: center; gap: 12px; color: var(--text-secondary); font-size: 14px; background: rgba(5, 8, 17, 0.94); }
+    .busy, .opened { position: absolute; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+    .busy { align-items: center; justify-content: center; gap: 12px; color: var(--label-2); font-size: 15px; }
     .busy.on, .opened.on { opacity: 1; pointer-events: auto; }
-    .spin { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid rgba(56, 189, 248, 0.2); border-top-color: var(--cyan); animation: spin 0.8s linear infinite; }
+    .spin { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--fill); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .opened .bar { padding: 64px 20px 12px; display: flex; align-items: center; justify-content: space-between; }
-    .opened h2 { font-size: 30px; font-weight: 800; }
-    .padlock { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border-subtle); background: #1E293B; color: var(--text-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-    .search { margin: 0 20px; padding: 10px 12px; border-radius: 12px; background: #1E293B; color: var(--text-muted); font-size: 15px; }
-    .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-muted); font-size: 14px; }
-    .empty b { color: var(--text-secondary); font-size: 16px; }
+    .opened h2 { font-size: 34px; font-weight: 700; }
+    .padlock { width: 36px; height: 36px; border-radius: 999px; border: none; background: var(--fill); color: var(--accent); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .search { margin: 0 20px; padding: 9px 12px; border-radius: 10px; background: var(--fill); color: var(--label-2); font-size: 17px; }
+    .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--label-2); font-size: 15px; }
+    .empty b { color: var(--label); font-size: 17px; }
   </style>
 </head>
 <body>
@@ -134,7 +142,7 @@
       </ul>
     </div>
     <div class="card">
-      <span class="eyebrow" style="color: var(--amber);">Try it · not part of the design</span>
+      <span class="eyebrow" style="color: var(--warn);">Try it · not part of the design</span>
       <div id="chips" class="chips"></div>
       <div id="result" class="result"></div>
       <div class="row-btns">
@@ -180,7 +188,7 @@
     const LIST_MAX = 16;                     // 8 rows of 2
     const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
     // Slot i always lights in colour i: red, orange, yellow, green, blue, indigo, violet.
-    const RAINBOW = ['#F43F5E', '#F97316', '#FACC15', '#22C55E', '#3B82F6', '#6366F1', '#A855F7'];
+    const RAINBOW = ['#FF453A', '#FF9F0A', '#FFD60A', '#30D158', '#0A84FF', '#5E5CE6', '#BF5AF2']; // iOS system colours, dark mode
 
     const state = { practice: [], words: [], prefix: '', busy: false, sound: true };
     const $ = (id) => document.getElementById(id);
