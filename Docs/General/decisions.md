@@ -897,7 +897,8 @@ upgrading again. Only TestFlight and sideloaded builds can downgrade on iOS.
   proposes that a downgrade lose nothing, with a new store file, because there a downgrade would delete everything
   resealed. That is not decided. *2026-10-19:* decided for the passphrase migration; see "The passphrase
   migration writes a new store file" below.
-- Which release carries the passphrase work is open.
+- Which release carries the passphrase work is open. *2026-10-19:* the release after 2.0.0; see "The passphrase work
+  ships in the release after 2.0.0" below.
 
 **Full reasoning:** Prekey Continuity `DESIGN.md` §5 (D6); `bugs.md` Bug 168; `Docs/v2.0.0/ROLLOUT_PLAN.md`,
 release mechanics.
@@ -953,13 +954,17 @@ passphrase work is about 3–5 months of build (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.
 **Consequences:**
 - 2.0.0 adds no protection against the device-seizure case. Bug 119 stays open through it.
 - Whether the passphrase work's data slices ship together in that release is still open (the owner's
-  2026-10-15 lean, `ROLLOUT_PLAN.md`, release mechanics).
+  2026-10-15 lean, `ROLLOUT_PLAN.md`, release mechanics). *2026-10-29:* they ship together, in one reseal ("Slices
+  ship together", below). The release is 2.1.0 ("The passphrase release is 2.1.0", below).
 
 **Full reasoning:** `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §7.1; `Docs/v2.0.0/ROLLOUT_PLAN.md`, release mechanics.
 
 ## The passphrase migration writes a new store file; the old store is Rule 4's way back
 
-**Status:** Decided 2026-10-19 by the owner.
+**Status:** Decided 2026-10-19 by the owner. The new store file stands. **Superseded 2026-10-29 for the way back:** no
+probation week, no graduation and no old PIN as a way back ("No probation week", below). *2026-11-28:* the old store
+is deleted at the first cold-launch unlock after setup, every layer migrated or dropped, that opens a space with content
+(4b; "The passphrase is opt-in, 2026-11-28", below).
 
 **Context:**
 - Rule 4 of `ROLLOUT_PLAN.md` keeps a way back until every phrase has been entered correctly a few times over
@@ -988,7 +993,8 @@ passphrase work is about 3–5 months of build (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.
 **Consequences:**
 - A phrase forgotten during the week loses that week's changes.
 - Two stores sit on disk for the week.
-- Still open: what a newer build does with a store an older build wrote to in the meantime.
+- Still open: what a newer build does with a store an older build wrote to in the meantime. *2026-10-29:* a
+  downgrade after migration is not supported ("Downgrade after the passphrase migration is not supported", below).
 - *2026-10-24, after Bug 171's fix (#123):* the keychain random is tier U's `r_U`, which shard custody, the restore
   buffer, the PIN-verifier wrap and compose staging also use. Graduation deletes the local DB Enclave key, which
   leaves the old store unreadable, and `r_U` only once nothing else uses tier U.
@@ -1025,12 +1031,17 @@ until a lock is turned on, or migrate with everyone else.
 - An install with no lock keeps today's protection: the empty phrase opens it for anyone with the passcode.
 - Every install eventually loses the old keys, so their absence says nothing about a lock (`PASSPHRASE_ROLLOUT.md`
   §3.2).
+- *2026-11-28 (opt-in):* the reseal and the loss of the old keys now come only when an install opts in, at 4b's
+  unlock, so the keys' absence says the install opted in, which the lock screen shows anyway: a stated limit (gap 2,
+  "The passphrase is opt-in, 2026-11-28"). An install made on 2.1.0 starts on the new store under the empty phrase.
 
 **Full reasoning:** `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §1.4.
 
 ## Depths a coercer created are dropped at phrase setup, with the contacts they created
 
-**Status:** Decided 2026-10-19 by the owner.
+**Status:** Decided 2026-10-19 by the owner. *2026-10-29:* kept, at migration only; after it a coercer-created space
+is just another space ("The coercion gate under independent spaces", below). There is no probation week, so the
+consequence below no longer applies.
 
 **Context:** `reEnablePIN`'s Bug 37 path turns an unknown PIN entered at a lowered gate into a new layer. So some
 installs reach the passphrase release with depths whose PINs only a coercer knows. Phrase setup needs every
@@ -1054,7 +1065,10 @@ depth's phrase in one sitting (`ROLLOUT_PLAN.md` Rule 2), and the real user can'
 
 ## Lock off and lock on behave identically at every depth and on every install
 
-**Status:** Decided 2026-10-19 by the owner.
+**Status:** Decided 2026-10-19 by the owner. **Superseded in part 2026-10-29:** the rule and lock-off for everyone
+(7a) stand. The refusal at the real depth (7b) and the new depth at lock-on (7c) are replaced: lock-off is allowed in
+every space with one warning, and lock-on reseals the current space under a new phrase ("The coercion gate under
+independent spaces", below). So the consequences about added depths and their removal no longer apply.
 
 **Context:** Under coercion, Secure Mode lets the user turn the lock off at a duress depth (`disablePIN`). The app
 then opens straight into the decoy, as it would for an ordinary user who turned their lock off. Turning it back on
@@ -1087,7 +1101,11 @@ the phrase, and a new phrase means a new key.
 
 ## Phrase setup in a decoy is real for that decoy; a decoy with its lock off migrates like an install with no lock
 
-**Status:** Decided 2026-10-19 by the owner.
+**Status:** Decided 2026-10-19 by the owner. *2026-10-29:* kept, with the old store waiting until every layer has
+migrated ("Setup in a duress layer", below); lock-on creates no depth, so the last consequence is moot. *2026-11-28
+(opt-in):* setup starts only from Migrate Now, and a forgotten decoy phrase can be dropped with "I don't remember it:
+drop that layer", the same choice at every depth. A layer with its lock off gets no offer and migrates when the real
+user opts in ("The passphrase is opt-in, 2026-11-28", below).
 
 **Context:**
 - Every lock user is asked to set up a phrase (`ROLLOUT_PLAN.md` Rule 3), and the prompt must behave the same at
@@ -1120,7 +1138,8 @@ the phrase, and a new phrase means a new key.
 
 ## Any depth can remove the depths below it; their data becomes unopenable
 
-**Status:** Decided 2026-10-19 by the owner.
+**Status:** Decided 2026-10-19 by the owner. **Superseded 2026-10-29:** there is no remove action, and Erase All Data
+erases the current space only ("Removing a space", below). Kept for the reasoning.
 
 **Context:**
 - Today "Deactivate Protection" removes a layer and every layer below it, and orphans their vault entries.
@@ -1275,7 +1294,7 @@ the share staging key.
     identity key survives a reinstall.
 - **15c.** The keys graduation retires (the local DB key and its random component, which is shared with other
   tier U keys since Bug 171's fix, 2026-10-24; the Secure Mode PIN key; the
-  vault key) aren't moved first.
+  vault key) aren't moved first. *(There is no graduation since 2026-10-29; they go at 4b's unlock, 2026-11-28.)*
 - **15d.** Erase All Data deletes the share staging key, which stays a keychain item.
 
 **Why:**
@@ -1287,7 +1306,10 @@ the share staging key.
 
 **Consequences:**
 - Deleting the app still leaves per-install keys and their creation dates, which show the app was set up and when.
-- Open, needs a decision (Bug 170): the legacy keychain prekeys, whose tags name contacts, and the shard custody key (stage 5).
+- ~~Open, needs a decision (Bug 170): the legacy keychain prekeys, whose tags name contacts, and the shard custody key (stage 5).~~
+  *Decided 2026-11-15:* stage 4 deletes the legacy keychain prekeys once their blobs verify, and stage 5 derives the
+  custody key from the space key and deletes its item ("The passphrase design's open items, 2026-11-15"). Older keychain
+  images keep the prekey tags, a stated limit (2026-11-27).
 - The erase fix can ship in 2.0.0. *2026-10-19:* built and merged in PR #118, with #119's sweep of unread
   `inbound/` handoffs.
 
@@ -1302,10 +1324,10 @@ the share staging key.
 **Decision (the user's, 2026-10-21):** D1, the quantum question.
 - Every iOS version gets the same fix: term 1, ECDH against a compiled-in nothing-up-my-sleeve point P, and term 2, a 32-byte Keychain secret per access tier. No OS-version split in them.
 - iOS 26+ also gets term 3, an Enclave ML-KEM secret, for all three tiers (device unlock, biometry or passcode, share staging).
-- Below 26, a keychain dump that holds Q and the tier secret, analysed later with a quantum computer, stays open, needs a decision, until the device reaches 26 or the passphrase ships.
+- Below 26, a keychain dump that holds Q and the tier secret, analysed later with a quantum computer, stays open, needs a decision, until the device reaches 26 or the passphrase ships. *(2026-11-28: the phrase is opt-in, so "or the install opts in".)*
 
 **Recommended, not decided** (the plan's numbering; each stays open until the user decides it, and any can be overridden at a stage review):
-- **D2. The layer-key "Enclave in every guess" requirement.** Drop it and keep the ECDH(d, P) device-binding term. The spec already sizes 7 words with PBKDF2 to hold with the Secure Enclave broken, and the alternative (a hash-to-curve peer) is bespoke crypto with no independent review. Update `PASSPHRASE_LAYER_KEYS.md` and `HARDENING_STEPS.md` step 2.
+- **D2. The layer-key "Enclave in every guess" requirement.** Drop it and keep the ECDH(d, P) device-binding term. The spec already sizes 7 words with PBKDF2 to hold with the Secure Enclave broken, and the alternative (a hash-to-curve peer) is bespoke crypto with no independent review. Update `PASSPHRASE_LAYER_KEYS.md` and `HARDENING_STEPS.md` step 2. *Decided 2026-10-29 by the owner, as recommended ("The Enclave does not take part in every phrase guess", below).*
 - **D3. One root per tier.** Keep today's Enclave keys, with one Keychain secret per tier (tier U reuses the existing `local.db.random.key.occulta`). Consolidating Enclave keys buys nothing measurable and adds keychain churn.
 - **D4. Whether an image alone yields Q.** Run it on the Simulator, done (`bugs.md` Bug 171, "Where Q sits at rest"): no cleartext column holds Q, only SHA-1(Q). A device answer needs extraction tooling we don't have, so it stays open.
 - **D5. P as a compiled-in NUMS constant, or a stored per-install point.** The constant: it needs no storage, no integrity protection and no scalar.
@@ -1337,7 +1359,7 @@ the share staging key.
 
 **Context:** The 2026-10-15 storage gave each depth a header slot with a canary, a chain to the depth below, a shared key and origin lists. The brainstorm argued that a per-space record is countable once its format is known, and that a pool readable by every space lets a coercer subtract it from the duress view.
 
-**Decision:** A space is a key plus whatever rows decrypt under it. No canary, no chain, no shared key, no common pool, no depth numbers. A fresh phrase opens nothing, on every install. An empty duress space is acceptable. KDF input is word indices. Deletion crypto-shreds rows into noise. Phrases stay app-generated, 7 words, optional (empty phrase for no-lock installs). No typo checksum and no retype before the first write (decided 2026-10-29): a mistyped phrase opens an empty space, and what is written there is reachable only by typing the same typo. The identity key stays in the keychain.
+**Decision:** A space is a key plus whatever rows decrypt under it. No canary, no chain, no shared key, no common pool, no depth numbers. A fresh phrase opens nothing, on every install. An empty duress space is acceptable. KDF input is word indices. Deletion crypto-shreds rows into noise. Phrases stay app-generated, 7 words, optional (empty phrase for no-lock installs; *2026-11-28: for installs made on 2.1.0, since an older install stays on today's store until it opts in*). No typo checksum and no retype before the first write (decided 2026-10-29): a mistyped phrase opens an empty space, and what is written there is reachable only by typing the same typo. The identity key stays in the keychain.
 
 **Consequences:** A decoy goes stale unless it is used. The app keeps no list of spaces, so anything that enumerated depths (the lock-off refusal, dropping coercer-created depths, removing depths below, rehearsal of phrases below, "every phrase proven") is decided again.
 
@@ -1349,9 +1371,9 @@ the share staging key.
 
 **Context:** Under independent spaces the app keeps no list of spaces, so a per-space progress record would be a record only spaces have (decision D), and an empty duress space has nothing to prove a phrase against. The week also leaves the old store as exposed as today's data. Keeping old data until the new is verified is normal practice, but holding it for days pending proof of recall is not.
 
-**Decision:** The setup ladder is the only check. The reseal still writes a new store file. Once it has been verified the old store and its keys are deleted, as for an install with no lock. No "use my old PIN", no progress ring.
+**Decision:** The setup ladder is the only check. The reseal still writes a new store file. Once it has been verified the old store and its keys are deleted, as for an install with no lock. No "use my old PIN", no progress ring. *Changed 2026-11-28 (gap 3, 4b):* the old store is deleted not at verification but at the first cold-launch unlock after setup, every layer migrated or dropped, that opens a space with content, on every install; until then the old data opens as it does today ("The passphrase is opt-in, 2026-11-28", below). The rest stands: no progress record, ring or old-PIN option.
 
-**Consequences:** A phrase forgotten after setup loses that space's data for good, and the setup copy has to say so. The rehearsal prompt (decision 14) becomes the only reminder, and is decided again. What a newer build does with a store an older build wrote to (decision 18) is still open.
+**Consequences:** A phrase forgotten after setup loses that space's data for good, and the setup copy has to say so. The rehearsal prompt (decision 14) becomes the only reminder, and is decided again. What a newer build does with a store an older build wrote to (decision 18) is still open. *Both decided 2026-10-29:* no rehearsal feature, and a downgrade after migration is not supported (below).
 
 ## Setup in a duress layer: the old store waits for the real layer
 
@@ -1360,6 +1382,8 @@ the share staging key.
 **Decision:** Setup started in a duress layer at migration time is real for that layer. The old store and its keys are deleted only after every layer in its PIN list has migrated, and the real user finishes the real layer later. Until then the real layer is as exposed as today. This is a state of the migration only, not stored in the new store. 8b (a layer with its lock off) follows the same rule. Rule 2 stands for the migration.
 
 **Why:** With no probation week, deleting the old store when one reseal verifies would destroy the real layer's data after a decoy-side setup.
+
+*2026-11-28 (opt-in):* kept, with a "drop that layer" choice, the same at every depth, so the migration can finish when a decoy's phrase is forgotten; the old store waits for every layer migrated or dropped, then for 4b's unlock ("The passphrase is opt-in, 2026-11-28", below). The lock screen while both paths exist is left to stage 6.
 
 ## The coercion gate under independent spaces: lock-off for everyone, with one warning
 
@@ -1401,11 +1425,13 @@ the share staging key.
 
 **Why:** Keeping the old store as a way back contradicts dropping the probation week. Same stance as D6 of Bug 171 and Bug 168.
 
+*2026-11-28 (opt-in):* the loss is accepted, as on 2026-10-16, with a line in the TestFlight notes; only TestFlight and sideloaded builds can downgrade. The window is longer now: an install that hasn't opted in keeps today's store, which an older build still opens, and so does one that has, until 4b's unlock ("The passphrase is opt-in, 2026-11-28", below).
+
 ## The passphrase release is 2.1.0; Bug 170's leftovers stay in Bug 170
 
 **Status:** Decided 2026-10-29 by the owner. Closes decisions 17 and 19 of `PASSPHRASE_ROLLOUT.md`.
 
-**Decision:** The release after 2.0.0 is 2.1.0: `release/v2.1.0`, with `v2.1.0/` feature branches. The legacy keychain prekeys and the shard custody key stay tracked in Bug 170, with no passphrase-plan decision.
+**Decision:** The release after 2.0.0 is 2.1.0: `release/v2.1.0`, with `v2.1.0/` feature branches. The legacy keychain prekeys and the shard custody key stay tracked in Bug 170, with no passphrase-plan decision. *Decided there 2026-11-15:* stages 4 and 5 remove both ("The passphrase design's open items, 2026-11-15").
 
 ## Slices ship together; a file for a contact in another space is treated as corrupt
 
@@ -1417,9 +1443,9 @@ the share staging key.
 
 ## Bug 120 under independent spaces: a stated limit, not fixed
 
-**Status:** Recorded 2026-10-29 by the owner. Still open in the register, needs a decision.
+**Status:** Recorded 2026-10-29 by the owner. Still open in the register, needs a decision. *2026-11-27, by the owner:* kept open, needs a decision; no fix is known ("The passphrase design's remaining questions, 2026-11-27").
 
-**Decision:** A duress space protects against one image, not a series, and the setup guidance (step 16) says so. In one image and with no phrase the design fixes per-type row counts (one sealed blob per contact), row sizes (a few fixed sizes, noise rows included) and space tags (none), and writes every change as "append a new row, shred the old" *(changed 2026-11-01: an edit rewrites the row in place; see below)*. Rows a surrendered space can't open changing between images are not fixed. The append-only log stays a possible later release, not planned.
+**Decision:** A duress space protects against one image, not a series, and the setup guidance (step 16) says so. In one image and with no phrase the design fixes per-type row counts (one sealed blob per contact), row sizes (a few fixed sizes, noise rows included; *2026-11-02: one size*) and space tags (none), and writes every change as "append a new row, shred the old" *(changed 2026-11-01: an edit rewrites the row in place; see below)*. Rows a surrendered space can't open changing between images are not fixed. The append-only log stays a possible later release, not planned.
 
 **Why:** Noise rows don't close it. A key that recognises noise lets its holder count the real unopenable rows, and without one a duress session can't tell noise from real rows, so rewriting them could destroy real data. Independent spaces drop the chain, so no space can reseal another's rows.
 
@@ -1427,7 +1453,7 @@ the share staging key.
 
 ## No per-row key header; photos in their own table, found by ID
 
-**Status:** Decided 2026-10-29 by the owner. Replaces the brainstorm's per-row key header. ~~The photo table's noise rows and size buckets are open, needs a decision,~~ *(decided 2026-11-02: one size, no noise)* and the unlock cost is an estimate to be measured on a device.
+**Status:** Decided 2026-10-29 by the owner. Replaces the brainstorm's per-row key header. ~~The photo table's noise rows and size buckets are open, needs a decision,~~ *(decided 2026-11-02: one size, no noise)* and the unlock cost is an estimate to be measured on a device. **Changed 2026-11-15 for photos:** they are ordinary records in the one small-records table, whose noise covers them, and unlock opens them too, dropping each photo's plaintext once its type is read; the photo table goes ("The passphrase design's open items, 2026-11-15"). The unlock threshold was decided 2026-11-24.
 
 **Decision:** Unlock trial-decrypts the contact and group records whole, since they are text-only sealed records of a few KB. Photos live in their own table, one sealed row each, linked only by row IDs listed inside the sealed contact record. A photo row names no contact. Unlock never reads them, and a retired photo is shredded like any deleted row. Vault entries keep their wrapped entry key as the cheap check. A 16-byte locator tag per row stays as the fallback if a device measurement shows unlock is too slow.
 
@@ -1450,13 +1476,13 @@ the share staging key.
 - **One message for every no-sender outcome.** It replaces today's "Could not find this file's owner's public key…" at every depth, and covers a matched sender with no openable slot (2026-10-23 case B), the queued-file drain and group bundles.
 - **Neighbouring paths follow.** Identity challenges from a hidden contact (Bug 173) get the same rule; shard operations from one are already dropped.
 - **Tests.** At a duress depth, a hidden and a deleted contact's bundles give the same error, the same alert and no writes. The hidden one opens at depth 0, with its prekey unconsumed.
-- **Not changed.** The raw store shows a hidden contact isn't deleted (`deletionToken` is a plain field; `forensic-trace-avoidance.md` §S5) until crypto-shredding in 2.1.0. The transport's thread can still show recent traffic with the "deleted" contact, the same strain the missing list entry already puts on the story.
+- **Not changed.** The raw store shows a hidden contact isn't deleted (`deletionToken` is a plain field; `forensic-trace-avoidance.md` §S5) until crypto-shredding in 2.1.0 (*2026-11-28:* for an install once it opts in). The transport's thread can still show recent traffic with the "deleted" contact, the same strain the missing list entry already puts on the story.
 
 ## The new store file is plain SQLite, not SwiftData
 
-**Status:** Decided 2026-11-01 by the owner. Not built. Closes `PASSPHRASE_ROLLOUT.md` §8, item 23. Bug 190 stays open for the SwiftData store that remains.
+**Status:** Decided 2026-11-01 by the owner. Not built. Closes `PASSPHRASE_ROLLOUT.md` §8, item 23. Bug 190 stays open for the SwiftData store that remains. **Changed 2026-11-15:** no SwiftData after migration; install-wide state moves to a table of its own in this file, sealed under the device-only key, so Bug 190 closes for an install that migrates ("The passphrase design's open items, 2026-11-15"). Write order was decided 2026-11-24 ("The passphrase design's last open items").
 
-**Decision:** The new store file the reseal writes holds every table sealed under a space key: vault entries, contacts, photos, groups, and the backup-key, custody and restore records. It is a plain SQLite file through the `sqlite3` C API, with no SwiftData or Core Data. Each table is `WITHOUT ROWID`, keyed by a random 16-byte ID, with the sealed record as its only other column. Install-wide state that no space key seals, such as `AppLayerConfig` and settings, stays in SwiftData.
+**Decision:** The new store file the reseal writes holds every table sealed under a space key: vault entries, contacts, photos, groups, and the backup-key, custody and restore records. It is a plain SQLite file through the `sqlite3` C API, with no SwiftData or Core Data. Each table is `WITHOUT ROWID`, keyed by a random 16-byte ID, with the sealed record as its only other column. Install-wide state that no space key seals, such as `AppLayerConfig` and settings, stays in SwiftData. *(2026-11-15: moves into this file; see the status.)*
 
 **Why:**
 - In a SwiftData table, `Z_OPT` marks a row shredded in place, `Z_PK` ranks every row by insertion, `Z_PRIMARYKEY` counts every change ever made, and the persistent history logs every write with its time (Bug 190). A plain table has none of them, so the design's "a deleted row, another space's row and a noise row look alike" holds by construction rather than by discipline on every save path.
@@ -1468,8 +1494,8 @@ the share staging key.
 **Consequences:**
 - Stage 0 builds a small store layer (open, insert, delete, fetch all, its own schema version) as the new-store-file mechanics, with `secure_delete` on and a checkpoint after every shred.
 - A test opens the file and finds only the expected tables and columns.
-- **Open, needs a decision:** whether the SQLite file header or page placement says anything about write order. Not checked.
-- The SwiftData store keeps Bug 190's history for the tables that stay there, and today's app has it for every table.
+- ~~**Open, needs a decision:** whether the SQLite file header or page placement says anything about write order. Not checked.~~ *Decided 2026-11-24:* the migration writes every row and its noise in one shuffled order and rebuilds the file once; a stage 0 test sets the pass condition, with `VACUUM INTO` on close if it fails ("The passphrase design's last open items, 2026-11-24").
+- The SwiftData store keeps Bug 190's history for the tables that stay there, and today's app has it for every table. *(2026-11-15: no table stays there after migration; an install that hasn't opted in keeps today's store and its history, 2026-11-28.)*
 
 ## Whole-space writes: part of Bug 120's stated limit, with noise on a late migration
 
@@ -1502,7 +1528,7 @@ the share staging key.
 
 ## The key cache: memory only, dropped when the app goes to the background
 
-**Status:** Decided 2026-11-01 by the owner. Not built. Stage 0 of `PASSPHRASE_ROLLOUT.md`, §8 item 27; register C2. The grace period is open, needs a decision.
+**Status:** Decided 2026-11-01 by the owner. Not built. Stage 0 of `PASSPHRASE_ROLLOUT.md`, §8 item 27; register C2. ~~The grace period is open, needs a decision.~~ *The grace period was decided 2026-11-02 (below).*
 
 **Decision:** A derived key, today's local DB key or a space key, is kept in memory only, as a `SymmetricKey`, never on disk and never copied into `Data`. The key and every decrypted record are dropped when the app goes to the background, when it locks itself and when the space changes. Not on device lock.
 
@@ -1548,7 +1574,7 @@ the share staging key.
 
 ## One table and one row size for every small space-sealed record
 
-**Status:** Decided 2026-11-02 by the owner. Not built. Closes the rest of `PASSPHRASE_ROLLOUT.md` §8, item 21, except photos and vault entries.
+**Status:** Decided 2026-11-02 by the owner. Not built. Closes the rest of `PASSPHRASE_ROLLOUT.md` §8, item 21, except photos and vault entries. **Changed 2026-11-15 and 2026-11-24:** about 8 KB can't hold a contact since 2.0.1's fixed-size pairing, card and prekey fields, so the row is set bottom-up from field limits, fixed in code, likely 48–64 KB; photos join this table, and the backup-export record, manifest rows and text overflow rows are records in it too ("The passphrase design's open items, 2026-11-15" and "last open items, 2026-11-24"). The one table and one size stand.
 
 **Decision:** Contacts, groups, backup keys, custody shards and the shard and restore queue records share one table in the new store. Every row is one size, about 8 KB, with the record's type inside the seal, and item 21's noise draw (50–1,000 per install) covers them all. Photos and vault entries, whose size is the user's content, stay in tables of their own.
 
@@ -1564,7 +1590,7 @@ the share staging key.
 
 ## Photos: one size, re-encoded, no noise; vault entries: their own table with noise
 
-**Status:** Decided 2026-11-02 by the owner. Not built. Closes the photo table's and vault entries' part of `PASSPHRASE_ROLLOUT.md` §1.5. The photo table's leak is open, needs a decision.
+**Status:** Decided 2026-11-02 by the owner. Not built. Closes the photo table's and vault entries' part of `PASSPHRASE_ROLLOUT.md` §1.5. ~~The photo table's leak is open, needs a decision.~~ **Changed 2026-11-15:** photos move into the one small-records table, whose noise covers them, so the leak below closes and the photo table goes; the re-encoding stays, and the 360 px and 24 KB limits were kept 2026-11-27 though rows are larger. Vault entries stand as decided, with notes past their budget in overflow rows (2026-11-24).
 
 **Decision:**
 - **Photos** stay in their own table, one row per photo, at one fixed size of about 24 KB. A contact has none or one. At import a photo is re-encoded to about 360 px with its metadata stripped, its quality lowered until it fits; the original isn't kept, and the thumbnail is made from it in memory. The table gets no noise rows.
@@ -1575,13 +1601,13 @@ the share staging key.
 - The owner chose no photo noise: a contact may or may not have a photo, so the count varies anyway.
 - Vault entries in their own table keep the vault apart from contacts. A hidden space of 40 entries stays unprovable on 79% of installs, for about 0.8 MB of noise at the cap.
 
-**Open, needs a decision:** right after migration the photo table holds exactly every space's photos, so a photo row that no contact in the open space lists proves another space. Deleted and replaced photos cover it only once the user has made some.
+~~**Open, needs a decision:**~~ *Closed 2026-11-15 (status):* right after migration the photo table holds exactly every space's photos, so a photo row that no contact in the open space lists proves another space. Deleted and replaced photos cover it only once the user has made some.
 
 **Not adopted:** photos and vault entries in the shared 8 KB table as records spanning several rows.
 
 ## The store closes when the app goes to the background, so its WAL file is deleted
 
-**Status:** Decided 2026-11-02 by the owner. Not built. Closes most of `PASSPHRASE_ROLLOUT.md` §8, item 26; stale copies of the main file's pages are open, needs a decision.
+**Status:** Decided 2026-11-02 by the owner. Not built. Closes most of `PASSPHRASE_ROLLOUT.md` §8, item 26; ~~stale copies of the main file's pages are open, needs a decision~~ *stale copies of the main file's pages in APFS free blocks and flash were decided 2026-11-15 as a stated limit, which step 16's guidance states ("The passphrase design's open items, 2026-11-15")*.
 
 **Decision:** The new store layer gets a test that, after a write, a shred and a checkpoint, the old ciphertext is in neither the file nor its `-wal`. The store's connection closes when the app goes to the background, when the key cache drops, so SQLite deletes the `-wal`; a second test checks it is gone, and a persistent WAL is turned off if the platform's SQLite defaults to one.
 
@@ -1590,7 +1616,7 @@ the share staging key.
 - Truncating the `-wal` frees its blocks under a file key that still exists; deleting the file discards that key (iOS's per-file keys, Apple's documented design, not verified here).
 - Nothing can read the store without the key while the app is in the background, so closing it costs nothing.
 
-**Not adopted:** rotating the whole file after any write (`VACUUM INTO` a new file, delete the old). About 40 MB written per session at 5,000 contacts, against an attacker who needs a raw volume or chip-level image, the file's key and the phrase.
+**Not adopted:** rotating the whole file after any write (`VACUUM INTO` a new file, delete the old). About 40 MB written per session at 5,000 contacts, against an attacker who needs a raw volume or chip-level image, the file's key and the phrase. *Changed 2026-11-24:* the same rotation is the store's rebuild for write order, after a session that added a row, if the stage 0 test shows the layout needs it; rotation after every write for this attacker alone stays not adopted ("The passphrase design's last open items, 2026-11-24").
 
 ## A 5-minute grace under the phrase, through an Enclave-wrapped copy of the space key
 
@@ -1604,6 +1630,8 @@ the share staging key.
 - Today's PIN grace already allows the same window, so nothing new is exposed.
 
 **Consequences:** someone who takes the phone unlocked, or compels its passcode, within 5 minutes of the user leaving Occulta opens the space last open. A suspended app can't see a device lock, so the grace counts time in the background. Step 16's guidance should say so.
+
+*2026-11-15:* the time away is measured on `ContinuousClock`, as Bug 227's 2.0.2 fix does for the PIN. *2026-11-28:* the grace stays fixed at 5 minutes with no setting; "Lock now" and the padlock end it on demand ("The passphrase is opt-in, 2026-11-28").
 
 ## A spare test phone, and a separate measuring app until it arrives
 
@@ -1630,7 +1658,7 @@ the share staging key.
 
 ## A secret per pairing routes and binds every bundle
 
-**Status:** Decided 2026-11-03 by the owner. Not built. Closes the design of `PASSPHRASE_ROLLOUT.md` §8, item 30; its remainder is open, needs a decision.
+**Status:** Decided 2026-11-03 by the owner. ~~Not built.~~ Closes the design of `PASSPHRASE_ROLLOUT.md` §8, item 30; ~~its remainder is open, needs a decision~~ *its remainder was decided the same day (below)*. **Built in 2.0.1** (merged into `develop` 2026-11-10) as `bugs.md` Bug 196, with three changes: the secret, called the routing key in the code, is derived at pairing, not exchanged; a new pairing also gets its own pair key (2026-11-04); and the swap for existing pairings was not kept (2026-11-05), so an existing pairing gets a routing key only by re-pairing in person. Cards were deferred (2026-11-04).
 
 **Context:** There is one identity per install (15b), and `senderFingerprint` is SHA-256(identity key ‖ nonce). One person paired in two spaces, which a coercer can force, matches in both. A prekey or ML-KEM file then fails in the other space with an error for a contact it holds, and a `.longTermNoPQ` file opens there and makes it send the sender a batch.
 
@@ -1641,16 +1669,16 @@ the share staging key.
 - Key binding means a NoPQ file needs the space's phrase, not just the identity key and the passcode. With ML-KEM it adds nothing; the gain lasts while phones below iOS 26 remain.
 - Per pairing, not per space: a space-wide ID sent to every contact could be compared, and a peer's phone with two pairings would prove two spaces.
 
-**Consequences:** a new bundle version and new interop vectors. ~~Open, needs a decision: how existing pairings get a secret, the fingerprint's place in a group bundle (one today for every member), how a card carries the secret, and the stage it ships in.~~ Decided 2026-11-03 (below). Neither use helps against someone with the space's phrase, or with item 29's migrated copies.
+**Consequences:** a new bundle version and new interop vectors. ~~Open, needs a decision: how existing pairings get a secret, the fingerprint's place in a group bundle (one today for every member), how a card carries the secret, and the stage it ships in.~~ Decided 2026-11-03 (below). Neither use helps against someone with the space's phrase, or with item 29's migrated copies. *(2026-11-15: there are no migrated copies; each contact goes only to the space it was created in.)*
 
 **The remainder, decided 2026-11-03 by the owner:**
 - *New pairings derive the secret at pairing* from the identity ECDH, both pairing nonces and the ML-KEM secrets where present: the input the verification words come from, so the words authenticate it, and it covers the first message. This replaces "a random secret exchanged at pairing", which the words wouldn't cover.
-- *Existing pairings swap it in bundles:* a new optional `RecipientPayload` field carrying a key, its type and a confirmation. Each side sends a random half; the secret is made from both. The identity fingerprint stays accepted for the pairing until the confirmation arrives, and is refused after. A classical pairing's half goes only in a one-time-prekey slot. Not in `SealedPayload` or a signed attribute, since a group file's sealed payload reaches every member.
+- *Existing pairings swap it in bundles:* a new optional `RecipientPayload` field carrying a key, its type and a confirmation. Each side sends a random half; the secret is made from both. The identity fingerprint stays accepted for the pairing until the confirmation arrives, and is refused after. A classical pairing's half goes only in a one-time-prekey slot. Not in `SealedPayload` or a signed attribute, since a group file's sealed payload reaches every member. *Not kept (2026-11-05, Bug 196's Stage 2): an existing pairing gets a routing key only by re-pairing in person.*
 - *Each slot carries its routing label,* HMAC(pairing secret, nonce), in place of the outer `senderFingerprint` and trial decryption; the sender proof moves into each slot and covers it. Every file is affected, since a one-to-one file is a group of one.
-- *Cards need nothing new:* bootstrap slots are labelled with HMAC(card agreement key, nonce), which only a holder of the card file can compute, as today; the secret is derived from `ss1` and `ss2` once both are held.
+- *Cards need nothing new:* bootstrap slots are labelled with HMAC(card agreement key, nonce), which only a holder of the card file can compute, as today; the secret is derived from `ss1` and `ss2` once both are held. *Deferred 2026-11-04 (Bug 196).*
 - *It ships in a release before 2.1.0,* as its own stage, so pairings hold secrets before spaces exist.
 
-**Still open:** a pairing with a contact on an older build keeps the identity fingerprint until they upgrade. The build, its tests and two smaller open points are tracked as `Docs/Features/Secure Mode/bugs.md` Bug 196 (194 when this was written; built in 2.0.1 without the swap).
+~~**Still open:** a pairing with a contact on an older build keeps the identity fingerprint until they upgrade.~~ *Corrected 2026-11-27:* with no swap, every pairing made before 2.0.1 keeps the identity fingerprint until the two re-pair in person, whether or not both have upgraded; a stated limit, with the same "pair in person again to upgrade" note on every such pairing in every space ("The passphrase design's remaining questions, 2026-11-27"). The build, its tests and two smaller open points are tracked as `Docs/Features/Secure Mode/bugs.md` Bug 196 (194 when this was written; built in 2.0.1 without the swap).
 
 ---
 
@@ -1794,7 +1822,8 @@ re-exchange with a phone below 2.0.5 until that phone updates; existing pairings
 **Consequences:** a new wire field in the discovery message and a new message, both ignored harmlessly by older builds, which cannot
 complete an exchange with 2.0.5 (What's New says so); new interop vectors (`exchange.*`); nothing stored changes, so existing pairings
 are untouched. The per-pairing secret of 2.1.0 ("A secret per pairing
-routes and binds every bundle") should derive from the committed exchange's input, so the words authenticate it. Bug 199's third part,
+routes and binds every bundle") should derive from the committed exchange's input, so the words authenticate it. *(That
+secret shipped in 2.0.1 as the routing key; the decision above derives it over the committed exchange from 2.0.5.)* Bug 199's third part,
 decided 2026-11-20 by the owner: a re-exchange that would replace a hybrid pairing with a classical one is refused, and the person
 who wants a classical pairing revokes the contact's key and exchanges again (`bugs.md` Bug 196, "A hybrid pairing is not replaced").
 
