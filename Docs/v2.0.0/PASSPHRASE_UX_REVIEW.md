@@ -68,7 +68,8 @@ These are the properties a UX change must not weaken.
 4. **The phrase is app-generated and never stored** (decision 12; spec §3). Nothing can re-show it.
 5. **No lockout state.** There is no "wrong attempt", so there is no counter to see (§1.5).
 6. **No per-tap visual feedback** (decision 13a) and **no suggestion bar**: the camera and shoulder-surfer concern
-   is right, and finding 5 is about two places where the keyboard breaks it anyway.
+   is right, and finding 5 is about two places where the keyboard breaks it anyway. *Superseded 2026-11-28 by the
+   owner:* a keyboard, then a word list, with the words on screen accepted (`PASSPHRASE_ROLLOUT.md` §2.2; finding 5).
 
 Findings 2, 3 and 7 are shaped by item 1.
 
@@ -294,6 +295,18 @@ default (letters in the dots' place) for people for whom the trade is right, sam
 **Threat check.** 5a *closes* a leak. 5b's key adds only the word count, which the dots show. 5c–5e: local to the
 keyboard, identical at every space. 5f is a user-chosen install-wide setting. Tap timing and tap count are
 observable by a camera in every design; none of these adds a depth-only signal.
+
+*Decided 2026-11-28 by the owner, as a new design rather than item by item* (`PASSPHRASE_ROLLOUT.md` §2.2;
+`decisions.md`, "The phrase entry screen"): a QWERTY keyboard with dead letters dimmed, the prefix shown, then a
+list of up to 16 words to tap.
+- **5a: not adopted.** The keys still dim, and the list shows words; the camera leak is accepted, with the
+  shielding guidance.
+- **5b: closed another way.** No word commits on its own: the user taps it in the list, so typing on can't spill
+  into the next word, and no "next word" key is needed. About 31 taps a phrase, not 44.
+- **5c:** still true. §2.2 no longer says a typo can't happen, and the prefix line shows a slip.
+- **5d:** delete removes a letter within a word, and the last word at a word boundary; Unlock is explicit. A
+  clear-all and press-and-hold on the dots: open, needs a decision.
+- **5e and 5f: closed.** The prefix shows the partial word, and the prefix and list show progress with haptics off.
 
 ---
 
@@ -622,7 +635,7 @@ A sweep for stage 6 and the counsel pass (steps 11 and 16):
 5. **A per-space grace or setting.** Any value that differs by space is a depth-only observable.
 6. **Wrapped-key Face ID re-entry.** Ruled out in spec §4.
 7. **A visible suggestion bar, or autocompletion.** Ruled out by decision 13a; 5a is the same leak in a different
-   place.
+   place. *2026-11-28:* the owner chose a word list of up to 16 and accepted the leak (`PASSPHRASE_ROLLOUT.md` §2.2).
 8. **A retype or checksum at setup** beyond the ladder's. Decided against (§1.5); the ladder's own last step
    (type it unaided, finding 1) is not a checksum.
 
