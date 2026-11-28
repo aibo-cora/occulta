@@ -693,7 +693,7 @@ confirm step. *2026-11-28:* §2.2's word list replaces that commit.
 2026-11-28"), superseding 13a. Mockup: [`mockups/passphrase-entry.html`](mockups/passphrase-entry.html).
 - **Layout.** A title with **Undo word**, a row of 7 word slots, then one pane holding the keys or the word list,
   with the prefix and **↑ Up** in its header, then Unlock.
-- **Keys.** In-app keys in US QWERTY order, three rows. The keys never move. Letters that no list word continues
+- **Keys.** In-app keys in US QWERTY order, three rows, styled as frosted glass with a cyan rim. The keys never move. Letters that no list word continues
   with are dimmed and can't be tapped, so an impossible prefix can't be typed. A slip to a neighbouring letter that
   some word does continue with is still taken (the UX review's 5c); the pane's header shows it.
 - **Prefix.** The letters typed so far, and how many words share them, show in the pane's header.
@@ -702,7 +702,9 @@ confirm step. *2026-11-28:* §2.2's word list replaces that commit.
   Nothing commits on its own, so typing past a word's unique prefix can't spill into the next word (5b).
 - **Taking back** (5d). ↑ Up removes the last letter, from the keys or the list. Undo word clears the word in
   progress, or the last word entered when none is.
-- **Dots.** Entered words show only as dots in their slots. No key or word has a pressed state. Haptics: a tick per letter and a
+- **Dots.** Entered words show only as dots in their slots. A slot lights up as its word goes in, in a colour fixed
+  by its position, red to violet across the 7 slots, the same for every phrase; the colour never depends on the
+  word. No key or word has a pressed state. Haptics: a tick per letter and a
   firmer tap per word; with haptics off, the prefix and the list still show progress (5f).
 - **Taps.** A mean of 4.38 per word, a median of 4, at most 7: about 31 for 7 words, against 37 for the 2026-10-19
   design (§2.1).
