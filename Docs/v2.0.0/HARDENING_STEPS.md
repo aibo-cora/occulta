@@ -17,7 +17,7 @@ Code references are against `3319fd7`. Line numbers drift, so re-check them befo
 5. Bind the small sealed fields to their row and field
 
 **B. Protect messages the adversary already holds**
-6. Send prekeys during the in-person exchange (deferred out of v2.0.0, 2026-10-07)
+6. Send prekeys during the in-person exchange (deferred out of v2.0.0, 2026-10-07; shipped in 2.0.1 with Bug 196)
 7. Show or require post-quantum per contact
 8. Authenticate the exchange peer, not just that it's close
 17. Keep message keys behind the depth keys (added 2026-10-04; numbered last so earlier references
@@ -190,6 +190,14 @@ contact's first reply, so this step would only protect messages sent to a new co
 That doesn't justify a new exchange message, a version check, and end-to-end testing on two physical phones,
 none of which is available without real data. The compose indicator warns before that first reply. The
 remaining exposure is open, not accepted. The binding worked out for it (D7) is kept in the design's §3.2.
+
+**Shipped in 2.0.1 (Bug 196, PR #159, merged 2026-11-09).** Bug 196's pair-key pairing needed a batch at the exchange,
+so each phone's identity message carries its first 15 one-time keys and a last-resort key, and the first message after
+meeting is forward secret. The batch is bound by a digest in the transcript the words cover, not by D7's sealing; the
+design's §3.2 records the shipped form. The version constraint above is moot from 2.0.5, which refuses to pair with an
+older build (Bug 198). What stays open: a pairing made with a 2.0.0 phone uses the long-term key until the contact's first
+reply (**open, not accepted**), and a relay that forwards the exchange unchanged can read the batch and match the
+bundles sealed to it (Bug 243, **open, needs a decision**).
 
 **Tracked:** new. The measurement comes from the register's note on 82a.
 

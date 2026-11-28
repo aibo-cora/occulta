@@ -16301,3 +16301,67 @@ at rest.
 with no step deadline left running and no payload on either phone. Without the fix both fail, the responder still at
 `.identityExchanged` with its deadline running. Both make a real ML-KEM key and need an Enclave, like the suite's other hybrid tests,
 so they skip on CI and run on the Simulator.
+
+---
+
+## Bug 243 — The in-person exchange's first prekey batch is readable by a relay, which can then match the bundles sealed to it
+
+**Status:** Open, needs a decision. Found 2026-11-28 while bringing `Docs/Features/Prekey Continuity/DESIGN.md` §3.2 up to date
+with what Bug 196 shipped. Traced in source at `98327124` (`release/v2.1.0`); not run on two phones. Numbered 243 because 242 is the
+highest number in use.
+
+**Target:** undecided. Every build from 2.0.1 on is affected.
+
+### Severity: Low (proposed; linkability only, and only for a relay present at the exchange)
+
+### What happens
+
+Since 2.0.1 (Bug 196) each phone sends its first prekey batch in its identity message: `Exchange.PairingField.prekeyBatch`, 15
+one-time keys and a last-resort key, sent by `sendIdentity(to:)` (`Exchange+Manager.swift:539`). On the way, the only protection is
+Multipeer's encryption, which authenticates neither phone (`securityIdentity: nil`, `:275`; `Docs/Audit/SECURITY_CHECKLIST.md`
+§3.2). A passive listener can't read the batch. A relay that gets both phones to connect to it and forwards every message unchanged
+can, and the words still match, since nothing it forwards differs. Bug 198's commitment makes a change in transit show in the words;
+it does not hide what passes.
+
+The batch gives the relay every key's ID, and the IDs are what make later bundles recognisable:
+- A bundle sealed to a one-time key carries that key's ID as-is, in the clear, in the recipient's slot: `secrecyContext.prekeyID`
+  (`Crypto+Manager+KeyDerivation.swift:49`).
+- A bundle sealed to the last-resort key carries `SecrecyContext.lastResortPrekeyID(keyID:ephemeralPublicKey:)` instead, an HMAC of
+  the bundle's ephemeral key keyed with the last-resort key's ID (`OccultaBundle.swift:571-588`). Its stated property is that it
+  "can't be computed or matched without the key's ID", and the relay has the ID. `PrekeySyncBatch`'s own doc comment says the ID
+  "must stay inside sealed payloads"; at the exchange it doesn't.
+
+So in any `.occ` file the relay later gets hold of, a group bundle included, it can tell which slot is sealed to that person, and so
+whom the bundle is for. That covers every bundle sealed to the first batch: the first 15 in each direction by one-time ID, and any
+sent after them before the contact replies, by the last-resort key. A reply brings a newer batch, which travels sealed, and bundles
+sealed to it can't be matched this way.
+
+The relay can't read anything, break forward secrecy or forge a sender. It holds no private key, and the routing key and the words
+both need the identity ECDH.
+
+The design meant to prevent this. Prekey Continuity's D7 sealed the batch under a key derived from the exchange secret, in part
+because sealing "keeps the last-resort key's ID … confidential end to end, which signing alone would leave to the unauthenticated
+session's encryption" (`DESIGN.md` §3.2). Bug 196 bound the batch through the words instead (`pairing.batchDigest` in the
+transcript), which authenticates it but leaves it readable.
+
+It is narrower than what it replaced. Before 2.0.1 a one-to-one bundle named its sender in the clear by `senderFingerprint`, SHA-256 of the
+identity key and a clear nonce, so anyone holding the sender's identity key, this relay included, could match that sender's
+bundles. Between two 2.0.1 phones the first message carries a routing tag in place of the fingerprint, and the batch is what is
+left.
+
+Reaching it needs a device near the meeting that wins the connection race (the browser invites every peer it finds and the
+advertiser accepts every invitation, `Exchange+Manager.swift:1175-1196`) and forwards the ranging tokens too, so the two phones
+still range each other within 25 cm. That last step is reasoned from the code, not tried.
+
+### Fix (not decided)
+
+One way: take the batch out of the identity message and send it once both identity messages are in, sealed under a key derived from
+the identity ECDH (and the ML-KEM secret where there is one) under a label of its own, as D7 proposed. It is a wire change, so it
+also has to settle pairing with a 2.0.5 phone, re-record the `pairing.*` vectors in `OccultaTests/Interop/InteropVectors.json`, and
+be run on two phones. Leaving it open is the other choice; only the owner can accept it.
+
+### Guard (for the fix)
+
+A relay in `RelayTests` (`OccultaTests/Pairing/ExchangeManagerCommitmentTests.swift`) that records what it forwards: after a
+completed pairing, no one-time or last-resort key ID from either phone's `PairingOffer` appears in the recorded messages. Fails
+today.
