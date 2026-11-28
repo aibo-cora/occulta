@@ -16266,7 +16266,7 @@ difference between depths.
 
 ## Bug 242 — An ML-KEM key or ciphertext the in-person exchange can't use ends it as a timeout that blames distance
 
-**Status:** Fixed 2026-11-28 on `v2.1.0/exchange-kem-failure`, not merged. Filed as `OC-2` in `Docs/Features/OccultaCore/bugs.md`
+**Status:** Fixed 2026-11-28, merged into `release/v2.1.0` through #223 (02e980d). Filed as `OC-2` in `Docs/Features/OccultaCore/bugs.md`
 (observed 2026-10-31); recorded here when it was fixed. Numbered 242 because 241 is the highest number in use, on
 `v2.1.0/local-docs`.
 

@@ -46,7 +46,7 @@ hybrid, and the `ReadmeExamplesTests` transport example still passes.
 
 ## OC-2: A malformed ML-KEM key or ciphertext in the in-person exchange ended as a timeout, not a failure (fixed)
 
-**Status:** Fixed 2026-11-28 on `v2.1.0/exchange-kem-failure`, not merged. Recorded as Bug 242 in
+**Status:** Fixed 2026-11-28, merged into `release/v2.1.0` through #223 (02e980d). Recorded as Bug 242 in
 `Docs/Features/Secure Mode/bugs.md`. Observed 2026-10-31 while documenting the package, as the question whether the
 exchange should run `MLKEMKeyCheck`; it doesn't need to (`decisions.md`, 2026-11-28). Not a downgrade.
 
