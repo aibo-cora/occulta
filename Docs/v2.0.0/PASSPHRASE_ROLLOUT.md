@@ -211,7 +211,9 @@ size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the
 - **the phrase key's creation date** (raised 2026-11-29; §6, 15a): created at opt-in, it would date the opt-in, and it
   outlives the app;
 - **one identity key across a person's pairings in two spaces** (raised 2026-11-29; §6, 15b): that person's phone
-  holds it in two records, and Settings shows its hash in every space.
+  holds it in two records, and Settings shows its hash in every space;
+- **what "drop that layer" drops when chosen at a decoy** (raised 2026-11-29; §8, item 8): the choice is offered at
+  every depth, and it must never reach the real layer.
 
 The three gaps the opt-in raised were decided 2026-11-28 (above). Stage 2's other part, the model sweep for requirement 5, is still to do (§7.2),
 and so is item 24's check against the long-term slot's derivation.
@@ -1414,6 +1416,11 @@ there and aren't repeated here.
    2026-10-19:** a decoy's setup is real and the real depth finishes later (8a); a decoy with its lock off migrates
    like an install with no lock (8b). **Changed 2026-10-29:** both kept, but the old store waits until every layer
    has migrated; Rule 2 stands for the migration (§3.1).
+   - **Open, needs a decision (raised 2026-11-29): what "drop that layer" drops when chosen at a decoy.** Since
+     2026-11-28 8a's choice, "I don't remember it: drop that layer", is offered the same at every depth (§3.1), so a
+     coercer at a decoy can choose it. Neither this doc nor §3.3's test says which layer it drops from there, or that
+     it can't reach the real layer or another decoy's. A decoy can't open those, so the choice must not let it destroy
+     them. To be specified, with a test that a drop chosen at a decoy leaves every other layer as it was.
 9. ~~**Removing a depth** (§5).~~ **Superseded 2026-10-29:** no remove action; Erase All Data erases the current
    space only (install-wide keys stay). ~~**Decided 2026-10-19:** any depth removes the depths below it, cascading;
    their data becomes unopenable and the contacts they created are deleted. How it shows across images stays
