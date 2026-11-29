@@ -459,7 +459,8 @@ Decision 1 is closed by it.
   phrase and sees common rows can subtract them from the duress view, and an empty difference exposes the decoy.
   A fresh phrase opens nothing, on every install.
 - **The passphrase stays optional** (decision 5). An install with no lock migrates under an empty phrase, which
-  has to bypass any phrase-format check.
+  has to bypass any phrase-format check. *2026-11-28 (opt-in, §1.4):* only an install made on 2.1.0 starts under the
+  empty phrase; one made before it stays on today's store until the lock is turned on.
 - **No per-space identity key** (15b). The identity stays in the keychain.
 - **KDF input is the word indices**, not text, so case, Unicode and the four hyphenated words never enter it.
 - **Deletion crypto-shreds.** A deleted row is overwritten with random bytes and kept, so deleted rows, other
@@ -701,7 +702,7 @@ dictation and no third-party keyboard. Spec §4 requires this whichever way the 
 
 **Snapshots and state restoration.** The phrase stays out of both. `AppScreen` already covers the
 app-switcher snapshot. *2026-11-12:* only with Secure Mode active (Bug 222); the cover must be on every install
-(§8, 31).
+(§8, 31). *Fixed in 2.0.2: the cover goes up on every install, and the design keeps it.*
 
 ### 2.3 Generator
 
@@ -837,7 +838,8 @@ Assuming §1.2: the reseal happens at phrase setup, into a new store.
 ### 3.2 Probation and graduation
 
 **Superseded 2026-10-29: there is no probation or graduation.** The deletion below runs when the reseal has been
-verified, with the same caveat for tier U's `r_U` and ML-KEM record. The "use my old PIN" option and the Rule 4
+verified, with the same caveat for tier U's `r_U` and ML-KEM record. *Changed 2026-11-28 (4b, §1.2):* it runs at the
+first cold-launch unlock after setup, every layer migrated or dropped, that opens a space with content. The "use my old PIN" option and the Rule 4
 progress ring (§2.5) are not built. What a forgotten phrase costs is stated in the setup copy, which is the only
 safeguard besides the ladder. ~~Decision 10 (setup required at the first unlock) stands.~~ *Reversed 2026-11-28:
 opt-in (below).*
@@ -859,8 +861,10 @@ install migrates (§1.4), every install loses the old keys: at once with no lock
 absence says only that the install has migrated.~~ *2026-11-28 (opt-in, nobody moves until they act):* an install
 loses the old keys, `app.layer.key.occulta.v1` among them, at 4b's unlock after it opts in, and keeps them until then,
 as every install made before 2.1.0 does. Their absence says only that it has opted in, which the lock screen shows
-anyway (gap 2). The deletion's date can still differ by about a week between
-the two, which says no more than today's verifier scalar about whether there is a lock.
+anyway (gap 2). ~~The deletion's date can still differ by about a week between
+the two, which says no more than today's verifier scalar about whether there is a lock.~~ *(A leftover of the
+probation week: with no week and no forced migration there are no two dates to compare. The deletion's date is 4b's
+unlock, after the install opts in.)*
 
 **The offer. Decided 2026-11-28 by the owner, reversing decision 10** (the UX review §F, items 1–2; `decisions.md`,
 2026-11-28).
@@ -1015,7 +1019,9 @@ After each step, the space shows exactly what it showed before the step, and the
 
 **Interruptions and repeats.** These carry Bug 171's crash-safety tests over:
 - Interrupted at each write point: nothing becomes unreadable, the next launch finishes, and a third run changes
-  nothing.
+  nothing. *2026-11-28:* for the reseal into phrase keys, "the next launch finishes" becomes "the next attempt starts
+  over", with the phrases typed again, since the keys come from them (Migrate Now's tests, above; UX review, finding 1,
+  suggestion 4). The old store stays whole throughout.
 - A new record is opened and compared before anything old is deleted. A faulty sealer leaves the old store whole.
 - At scale (2,000 contacts across three depths, as in `KeyResealScaleTests`), time and memory are attached.
 
@@ -1253,7 +1259,7 @@ weeks from a settled design to merged. Weeks below are build time at that pace.
 
 **A. One passphrase release.** Every data slice ships in one release. The reseal runs at phrase setup, into a
 new store, with the old store as Rule 4's way back (§1.2). *(2026-10-29: no way back; the old store goes once the
-reseal is verified.)*
+reseal is verified. 2026-11-28: at 4b's first cold-launch unlock that opens a space with content, §1.2.)*
 - One reseal, and no key escrowed anywhere.
 - Matches the owner's 2026-10-15 lean towards shipping all slices together (ROLLOUT_PLAN, release mechanics).
 - Stages 0 and 1 can ship earlier: stage 1 through Bug 92's export passphrase.
@@ -1501,7 +1507,8 @@ there and aren't repeated here.
     ~~Install-wide state stays in SwiftData, where Bug 190 stays open.~~ **Decided 2026-11-15 by the owner: no
     SwiftData after migration** (`decisions.md`, 2026-11-15). Install-wide state moves to a table of its own in the
     same file, sealed under the device-only key, and the SwiftData store file is deleted with the old store once the
-    reseal is verified, so Bug 190 closes for 2.1.0 by construction. No stopgap in 2.0.x: purging history leaves its
+    reseal is verified *(2026-11-28: at 4b's unlock, §1.2)*, so Bug 190 closes for 2.1.0 by construction *(for an
+    install once it opts in)*. No stopgap in 2.0.x: purging history leaves its
     pages, since `secure_delete` doesn't reach SwiftData's connection (Bugs 210 and 229). Measured first: opening, changing and resealing
     100 records takes about 9 ms, plus about 1.6 ms for the Enclave derivation, on the iPhone 17 Pro Simulator
     (`ContactRecordCryptoMeasurementTests`). ~~Open, needs a decision: whether the SQLite header or page placement
@@ -1900,7 +1907,10 @@ there and aren't repeated here.
       well. Proposed: the entitlement with `NSFileProtectionComplete`, and a check of the new files' class on a device
       with no real data. Stage 0, with the store layer. **Decided 2026-11-15:** as proposed, in stage 0. Decision 26
       closes the store as the app goes to the background, so no write runs after the files lock; the device check
-      confirms it.
+      confirms it. *Since shipped, before 2.1.0:* the app and the share extension carry
+      `com.apple.developer.default-data-protection = NSFileProtectionComplete` (`Occulta.entitlements`;
+      `SECURITY_CHECKLIST.md`, the 2.0.5 signed-build check), so stage 0 needs only the device check of the new
+      store's files.
     - **Bug 211, the layer file of releases up to 1.10.3 stays in the App Group** (Critical on devices upgraded with
       Secure Mode active). The migration doesn't touch it. Proposed: fixed before 2.1.0; failing that, the migration
       deletes the `blobs` directory. Stage 6 at the latest.
@@ -1908,13 +1918,15 @@ there and aren't repeated here.
       stage 6, but the check stays: with the lock off (7a), nothing in Settings may show that a phrase exists.
       Stage 6, as a test.
     - **Closed by the design once 2.1.0 ships, each still open in 2.0.x:** Bugs 206, 210, 212, 220, 221, 224, 225,
-      226, 228, 229, 230, 231, 232, 233 and 235. Erase (212, 235) is new code and needs its own fresh-install test.
+      226, 228, 229, 230, 231, 232, 233 and 235. *(Bugs 220 and 221 were fixed in 2.0.2, `d67932ea`, #183.)* Erase (212, 235) is new code and needs its own fresh-install test.
       Images taken before the migration keep the old store's history log and residue until that store is deleted,
       and stale blocks after it (item 26's remainder). *2026-11-28 (opt-in, nobody moves until they act):* "once 2.1.0
       ships" becomes "once an install opts in"; until then it keeps today's store with these bugs, as today.
     - **Bugs 198 and 199** (key exchange) are outside this plan but reach Bug 196: its routing key is derived from
       the words' input, so a man in the middle who forces matching words holds it, and an ML-KEM strip leaves the
-      classical pairing where key binding matters most.
+      classical pairing where key binding matters most. *Fixed in 2.0.5 (`decisions.md`, "The in-person key exchange
+      commits to its nonces", 2026-11-20):* the words and the routing key are derived over a committed exchange, and a
+      re-exchange can't replace a hybrid pairing with a classical one.
 
 ---
 
@@ -1925,16 +1937,16 @@ depends on or changes.
 
 | Item | Summary | Status | Here |
 |---|---|---|---|
-| Bugs 211, 214, 222, 223, 227, 234 | v2.0.1 audit findings the design carries over | Open (filed 2026-11-12 on `v2.1.0/v2.0.1-audit-docs`) | §8, 31 |
+| Bugs 211, 214, 222, 223, 227, 234 | v2.0.1 audit findings the design carries over | Filed 2026-11-12 on `v2.1.0/v2.0.1-audit-docs`. 211, 222, 223 and 227 fixed in 2.0.2; 214's entitlement shipped before 2.1.0, its device check left; 234 open in 2.0.x, a space row in stage 5 | §8, 31 |
 | Bug 196 | A file names its sender by identity key alone, so two pairings with one person can't be told apart | Fixed in 2.0.1 for new pairings; existing pairings and cards open, as the entry says | §8, 30; stage P, shipped in 2.0.1 |
 | Bug 37 | Re-enable PIN fails silently at a lowered gate with an unknown PIN | Closed (fixed) | §1.3: the fix has no phrase equivalent yet |
-| Bug 62 | `pinCollision` PIN oracle | Open | Gone with the old store once the reseal is verified (§3.2) |
+| Bug 62 | `pinCollision` PIN oracle | Open | Gone with the old store, at 4b's unlock after an install opts in (§1.2, §3.2) |
 | Bug 92 | Exported backup opens with the backup key alone; opt-in export passphrase unbuilt | Open, re-scoped 2026-09-24 | §6: shares the keyboard |
 | Bug 109 | Per-depth keys leave an authentication-failure tell | Closed moot, 2026-09-10; spec §2 (2026-10-15) argues an all-or-nothing row isn't this tell | §4, §5 |
 | Bug 119 | Vault key is device-level; one key opens every depth | Open | The whole plan |
 | Bug 120 | Write frequency across images shows the real depth | Open in the register; recorded 2026-10-29 as a stated limit under independent spaces: a duress space protects against one image, not a series | §5 |
 | Bug 123 | Small sealed fields share one AAD | Closed, subsumed into 119 | Stage 3 (step 5, §1.6) |
-| Bug 138 | A migration destroyed the only copy before saving the replacement | Fixed 2026-09-26 | §1.2: the old store survives until the reseal is verified |
+| Bug 138 | A migration destroyed the only copy before saving the replacement | Fixed 2026-09-26 | §1.2: the old store survives until 4b's first cold-launch unlock that opens a space with content |
 | Bug 139 | Keys from an interrupted rotation never deleted | Fixed 2026-09-26 (wipe) | The reseal's rule: interruption leaves nothing |
 | Bug 141 | Depth-blind owner queue and watch rows | Fixed 2026-09-27; sealing per depth open | Stage 5 |
 | Bug 148 | A file opened from outside shows before the PIN screen | Fixed 2026-09-28 | A file arriving behind the lock must still wait, and with phrases it also has no key to open with |
