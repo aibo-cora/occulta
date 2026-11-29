@@ -207,7 +207,11 @@ size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the
   decided after 2.1.0 ships, with how many installs have opted in known. Whatever it is must be the same for every
   install, so the retirement marks no one;
 - **pairings made on 2.0.1 to 2.0.4** (raised 2026-11-29; §8, items 30 and 31): whether they get the same re-pair note
-  as pairings made before 2.0.1.
+  as pairings made before 2.0.1;
+- **the phrase key's creation date** (raised 2026-11-29; §6, 15a): created at opt-in, it would date the opt-in, and it
+  outlives the app;
+- **one identity key across a person's pairings in two spaces** (raised 2026-11-29; §6, 15b): that person's phone
+  holds it in two records, and Settings shows its hash in every space.
 
 The three gaps the opt-in raised were decided 2026-11-28 (above). Stage 2's other part, the model sweep for requirement 5, is still to do (§7.2),
 and so is item 24's check against the long-term slot's derivation.
@@ -1249,6 +1253,15 @@ more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ agains
 
   **Decided 2026-10-19 by the owner (15a–15d; `decisions.md`, 2026-10-19).**
   - **15a.** The new per-install phrase key is a keychain item, like the app's other keys.
+    - **Open, needs a decision (raised 2026-11-29): when the key is created.** Keychain items carry a creation date
+      and outlive an app deletion (Bug 170). Nothing moves at the update: launching the new build leaves every keychain
+      item as it was until the install acts (§3.3). So on an install made before 2.1.0 the phrase key would first be
+      created at opt-in, or when the lock is turned on. Its date is then the opt-in date, which the lock screen doesn't
+      show (gap 2 covers only whether an install opted in), and a keychain image keeps it after the app is gone.
+      Today's app creates the Secure Mode key at first launch for this reason (`Manager+Security.swift`, the bootstrap
+      in `init`). Candidates, neither weighed yet: create the phrase key on every install at the first launch of 2.1.0,
+      the same item dated the same way everywhere; or keep it as an Enclave blob in the app container, which reopens
+      15a and goes with the app.
   - **15b.** The identity key stays in the keychain.
     - *Revisited 2026-11-05 (`bugs.md` Bug 196, stage 2):* there is still one identity key per install, in the keychain. For a
     pairing made with pair keys it is no longer the long-term agreement key or the key that signs that pairing's slots and
@@ -1257,6 +1270,14 @@ more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ agains
     two spaces still shares an identity key across records, so linking by it is unchanged; their long-term slots and signatures
     no longer work across spaces. Pair keys are Enclave blobs in the app container, so they go with the app, while the keychain
     identity key survives a reinstall.
+    - **Open, needs a decision (raised 2026-11-29): linking by the identity key.** The exchange still sends the
+      identity key at every pairing, for the in-person hash check and the continuity check. So a person paired with
+      you in two spaces, which a coercer can force (§8, item 30), holds your identity key in two contact records. Each
+      record's detail shows that key's hash, and your Settings shows it in full in every space (`bugs.md` Bug 196, open
+      decision 3). Whoever holds that person's phone, or the person, can see two records with one key: two of your
+      spaces, or a duplicate record. Item 30's routing keys stop files being matched across the two pairings, but not
+      this. Bug 196 kept the hashes on 2026-11-04, pending a key per pairing; pair keys shipped, but the identity key
+      is still exchanged. This hasn't yet been weighed under spaces, as a fix or as a stated limit.
   - **15c.** The keys graduation retires aren't moved first.
   - **15d.** Erase All Data deletes the share staging key, which stays a keychain item. This doesn't depend on the
     passphrase work. Built and merged 2026-10-19 (PR #118, with #119), so it ships in 2.0.0.
