@@ -12,7 +12,8 @@ today's store is retired (below). Waiting on a measurement: the three listed bel
   lock, when it turns the lock on; nothing moves at the update, below)*;
 - ~~10, setup required at once;~~ *reversed 2026-11-28: the phrase is opt-in (below)*;
 - 12, the full list with 7 words;
-- 13a and 13b, no suggestion bar, and VoiceOver as in password fields;
+- ~~13a, no suggestion bar;~~ *superseded 2026-11-28: a keyboard, then a word list (below)*; 13b, VoiceOver as in
+  password fields;
 - 15a, 15b, 15c and 15d, keys stay in the keychain, and erase deletes the share key.
 
 **Decided 2026-10-29, which replaces or changes earlier decisions:**
@@ -189,6 +190,10 @@ passphrase is opt-in, 2026-11-28"), each taken alone:
   opens as it does today. With duress spaces the first cold unlock may use a decoy's phrase, which proves only that
   phrase. Not chosen: deleting at verification (§G as written), or a fixed 7-day window. *(Under B this was a
   phrase-less copy of each new key in its slot; under nobody-moves the old store is the copy.)*
+
+**Decided 2026-11-28 by the owner: the entry screen** (`decisions.md`, "The phrase entry screen: a keyboard, then a
+word list, 2026-11-28"; §2.2). An in-app QWERTY keyboard, then a list of up to 16 words to tap, about 31 taps a
+phrase instead of 37. It supersedes 13a; the words on screen while typing are accepted. VoiceOver (13b) stands.
 
 **Waiting on a measurement, each with its outcome decided:** the unlock cost (the spare iPhone 11, decision 6, with
 the measuring app updated to the decided row size), the write-order test (stage 0, on the Simulator) and the row
@@ -676,25 +681,55 @@ Measured 2026-10-19 on the bundled `Assets/eff_large_wordlist.txt`:
 | Words sharing a given word's first 3 letters | Median 12, mean 18, max 85 |
 | Taps per word, typing until unique | 5.29 (37 per phrase) |
 | Taps per word, typing with a 4-word suggestion bar from the 3rd letter | 4.83 (34 per phrase) |
+| Taps per word, keyboard then a list of up to 16 words (§2.2), the 7,772 words without a hyphen | Mean 4.38, median 4, max 7 (31 per phrase); the list comes after a median of 3 letters |
 | A 6-digit PIN | 6 |
 
 Because no word is the start of another, a word can commit itself as soon as its prefix is unique, with no
-confirm step.
+confirm step. *2026-11-28:* §2.2's word list replaces that commit.
 
 ### 2.2 Keyboard
 
-**Design, with the decisions of 2026-10-19 (12, 13a, 13b; `decisions.md`).**
-- **Keys.** In-app letter keys. Letters that can't continue any list word are disabled, so a typo can't
-  happen.
-- **Completion.** A word commits when its prefix is unique, about 5.3 letters on average, so 37 taps for 7
-  words.
-- **No suggestion bar** (13a). It would save about 3 taps a phrase, and it puts whole words on screen, which are
-  easier to read from a distance or on CCTV than taps on keys.
-- **No visual feedback on a tap,** haptics only. Committed words show as dots, with press-and-hold to show them.
-- **What it can't stop.** A camera that can see the keys still sees which keys are tapped. So the setup screen
-  tells the user to shield the screen while typing, which belongs in step 16's guidance.
-- **VoiceOver** (13b) behaves as it does in iOS's own password fields. The setup screen suggests headphones to
-  VoiceOver users, because keys are read aloud as they are touched.
+**Design, decided 2026-11-28 by the owner** (`decisions.md`, "The phrase entry screen: a keyboard, then a word list,
+2026-11-28"), superseding 13a. Mockup: [`mockups/passphrase-entry.html`](mockups/passphrase-entry.html).
+- **Layout.** A title with **Undo word**, a row of 7 word slots, then one pane holding the keys or the word list,
+  with the prefix and **↑ Up** in its header, then Unlock.
+- **Keys.** In-app keys in US QWERTY order, three rows, styled as frosted glass with an `occultaAccent` rim. The keys never move. Letters that no list word continues
+  with are dimmed and can't be tapped, so an impossible prefix can't be typed. A slip to a neighbouring letter that
+  some word does continue with is still taken (the UX review's 5c); the pane's header shows it.
+- **Prefix.** The letters typed so far, and how many words share them, show in the pane's header.
+- **Word list.** Once 16 or fewer words share the prefix, the keys give way to those words as cards in two
+  columns, each with its index in the list. One tap enters the word, and the keys come back for the next one.
+  Nothing commits on its own, so typing past a word's unique prefix can't spill into the next word (5b).
+- **Taking back** (5d). ↑ Up removes the last letter, from the keys or the list. Undo word clears the word in
+  progress, or the last word entered when none is.
+- **Dots.** Entered words show only as dots in their slots. A slot lights up as its word goes in, in a colour fixed
+  by its position, iOS's system red to purple across the 7 slots, the same for every phrase; the colour never depends on the
+  word. No key or word has a pressed state. Haptics: a tick per letter and a
+  firmer tap per word; with haptics off, the prefix and the list still show progress (5f).
+- **Taps.** A mean of 4.38 per word, a median of 4, at most 7: about 31 for 7 words, against 37 for the 2026-10-19
+  design (§2.1).
+- **Words.** The 7,772 words without a hyphen, which are the only ones the generator picks (§2.3): 90.47 bits for 7.
+  The KDF's input stays each word's index in the bundled list.
+- **Unlock** is an explicit tap after word 7. Every phrase gets the same wait and the same screen after it.
+- **Accepted** (owner, 2026-11-28): the prefix, the dimmed keys and the list put the phrase on screen while it is
+  typed, readable by an onlooker or a camera that can see the screen, more easily than taps on keys. The setup
+  screen tells the user to shield the screen while typing, which belongs in step 16's guidance. The screen is the
+  same in every space, so it shows nothing about other spaces.
+- **VoiceOver** (13b) behaves as it does in iOS's own password fields. It now reads the listed words aloud as well
+  as keys, so the setup screen's headphones suggestion to VoiceOver users matters more.
+- **Fit.** In the mockup, the list's 8 rows of 52 pt fit an iPhone 17 Pro. An iPhone SE needs a smaller header
+  above the pane; to be checked in the Simulator when built.
+- **Not chosen,** with mockups made on the way: a word list showing only each word's length and last letter (in
+  this layout the tag names the word for 86% of words); a radial dial of 8 × 9 × 9 × 12 sectors, 4 taps a word
+  (its leaf ring needs an 8 pt font for 9-letter words); a fixed circular letter dial (letters are slow to find in
+  a circle); two side-by-side panes (they don't fit at 44 pt, and one pane does the same with more room); a
+  2,048-word list (77 bits for 7 words).
+
+*Superseded 2026-11-28, the design as decided 2026-10-19 (12, 13a, 13b):* in-app letter keys with impossible
+letters disabled; a word committing itself at its unique prefix, about 5.3 letters, so 37 taps a phrase; no
+suggestion bar (13a), because it saves only about 3 taps and puts whole words on screen, easier to read from a
+distance or on CCTV than taps on keys; no visual feedback on a tap, with committed words as dots and press-and-hold
+to show them; the same shielding guidance and VoiceOver rule.
 
 **Why not the system keyboard.** Nothing reaches the keyboard's learned words, and there is no paste, no
 dictation and no third-party keyboard. Spec §4 requires this whichever way the rest is settled.
@@ -730,7 +765,7 @@ strength target.
 
 **Decided 2026-10-19 by the owner (decision 12): the full list, 7 words** (`decisions.md`, 2026-10-19). Fewest
 words to memorise. The cost is the suggestion bar of §2.2, which shows candidate words on screen as they are
-typed (decision 13).
+typed (decision 13). *2026-11-28:* §2.2's word list, with the words on screen accepted.
 
 ### 2.5 Learning, and where gamification fits
 
@@ -765,7 +800,8 @@ layers. Gamification goes there.
 - Every lock user gets them (Rule 3).
 
 **Decided 2026-10-19 (13a, 13b; §2.2):** no suggestion bar, and VoiceOver as in iOS's password fields, with a
-headphones suggestion.
+headphones suggestion. *Superseded 2026-11-28 in part:* §2.2's keyboard and word list replace "no suggestion bar";
+VoiceOver stands.
 
 ---
 
@@ -1363,7 +1399,8 @@ there and aren't repeated here.
 12. ~~**The wordlist**: full list or a short-prefix subset (§2.4).~~ **Decided 2026-10-19:** the full list, 7
     words.
 13. ~~**VoiceOver and the suggestion bar** (§2.5).~~ **Decided 2026-10-19:** no suggestion bar, with haptic-only
-    feedback; VoiceOver as in iOS's password fields, with a headphones suggestion.
+    feedback; VoiceOver as in iOS's password fields, with a headphones suggestion. **Superseded 2026-11-28 in
+    part:** a keyboard, then a list of up to 16 words (§2.2); VoiceOver stands.
 14. ~~**Rehearsal reminders** after graduation (§2.5).~~ ~~**Decided 2026-10-19:** a dismissable prompt about
     monthly at unlock, plus a manual entry in Settings.~~ **Superseded 2026-10-29:** no rehearsal feature.
 15. ~~**Where per-install keys live** (§6, `bugs.md` Bug 170).~~ **Decided 2026-10-19:** the keychain, for the

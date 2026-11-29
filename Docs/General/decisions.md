@@ -1193,14 +1193,17 @@ options are far beyond guessing once every guess needs the Enclave. *Correction 
 **Consequences:**
 - Typing needs a suggestion bar from the third letter, because a prefix can match up to 85 words. The bar shows
   candidate words on screen, so a camera in view can see what is typed. Whether the bar can be hidden is decision
-  13 of the rollout plan, open. *2026-10-19:* decision 13 dropped the bar; see the next entry.
+  13 of the rollout plan, open. *2026-10-19:* decision 13 dropped the bar; see the next entry. *2026-11-28:* a
+  word list of up to 16 replaces it ("The phrase entry screen", below).
 - Bug 92's 6-word export passphrase keeps its 77.5 bits.
 
 **Full reasoning:** `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §2.1–§2.4.
 
 ## The phrase keyboard has no suggestion bar; VoiceOver behaves as in iOS password fields
 
-**Status:** Decided 2026-10-19 by the owner.
+**Status:** Decided 2026-10-19 by the owner. *2026-11-28:* the no-suggestion-bar and no-visual-feedback parts are
+superseded by "The phrase entry screen: a keyboard, then a word list, 2026-11-28" (below). VoiceOver and the
+shielding guidance stand.
 
 **Context:** With the full EFF list, a 3-letter prefix still matches a median of 12 words, and up to 85. A
 suggestion bar from the third letter would let the user tap the word. The keyboard is the app's own, so iOS's
@@ -1855,3 +1858,57 @@ who wants a classical pairing revokes the contact's key and exchanges again (`bu
 **Not chosen:** required setup at the first unlock (decision 10); a deferral with a release-wide deadline; §F's silent move (gap 1).
 
 **Full reasoning:** `PASSPHRASE_UX_REVIEW.md` §C (findings 1, 4, 10–12) and §F–§G; `PASSPHRASE_ROLLOUT.md` summary, §1.2, §1.4, §3.1–§3.3 and §8, items 4, 5, 10 and 18.
+
+## The phrase entry screen: a keyboard, then a word list, 2026-11-28
+
+**Status:** Decided 2026-11-28 by the owner. Not built. Supersedes the no-suggestion-bar and no-visual-feedback
+parts of "The phrase keyboard has no suggestion bar; VoiceOver behaves as in iOS password fields" (2026-10-19,
+decision 13a). Its VoiceOver part (13b) and the shielding guidance stand.
+
+**Context:** the owner found the 13a keyboard too much friction: about 37 taps a phrase, with nothing on screen to
+show where the user is in a word. The UX review's finding 5 (PR #220) found the same keyboard mis-commits (5b), has
+no partial-word indicator (5e) and gives nothing with haptics off (5f).
+
+**Decision:**
+- **Keys.** The app's own keyboard in US QWERTY order, three rows, frosted glass with an `occultaAccent` rim, in one pane below
+  a row of 7 word slots. Letters
+  that no list word continues with are dimmed and can't be tapped. The keys never move.
+- **The prefix** typed so far, and how many words share it, shows in the pane's header.
+- **The word list.** Once 16 or fewer words share the prefix, the keys give way to those words as cards in two
+  columns. One tap enters the word, and the keys come back for the next one. No word commits on its own.
+- **Taking back.** ↑ Up, in the pane's header, removes the last letter. Undo word, by the title, clears the word in
+  progress, or the last word entered when none is.
+- **Entered words show only as dots.** Each slot lights up as its word goes in, in a rainbow colour fixed by its
+  position (iOS's system red to purple), never by the word. No key or word has a pressed state. Haptics: a tick per letter, a firmer tap
+  per word.
+- **Words.** The EFF list less its 4 hyphenated words, which the generator never picks (decision 12): 7,772 words,
+  90.47 bits for 7. The KDF's input stays each word's index in the bundled list.
+- **Unlock** is an explicit tap after word 7, and every phrase gets the same wait and the same screen after it.
+
+**Why:**
+- About 31 taps a phrase instead of 37: a mean of 4.38 per word, a median of 4, at most 7, measured on the bundled
+  list.
+- The prefix and the list show the user where they are, and with nothing committing on its own a word can't spill
+  into the next (5b, 5e, 5f).
+
+**Accepted:** the prefix, the dimmed keys and the list put the phrase on screen while it is typed, readable by an
+onlooker or a camera that can see the screen, more easily than taps on keys (13a's reason, and the review's 5a). The
+setup screen tells the user to shield the screen while typing (rollout step 16). The screen is the same in every
+space, so it shows nothing about other spaces.
+
+**Consequences:**
+- VoiceOver reads the listed words aloud as well as keys, so the headphones suggestion (13b) matters more.
+- A slip to a neighbouring letter that some word continues with is still taken (5c); the pane's header shows it.
+- In the mockup the list fits an iPhone 17 Pro at 52 pt rows. An iPhone SE needs a smaller header; to be checked in
+  the Simulator when built.
+
+**Not chosen:**
+- *A blind word list* showing each word's length and last letter: in this layout the tag names the word for 86% of
+  words, and it adds work for the user.
+- *A radial dial* of 8 × 9 × 9 × 12 sectors, 4 taps a word: its leaf ring needs an 8 pt font for 9-letter words.
+- *A fixed circular letter dial:* letters are slow to find in a circle.
+- *Two side-by-side panes:* they don't fit at 44 pt, and one pane does the same with more room.
+- *A 2,048-word list:* 77 bits for 7 words, below the 90-bit target.
+
+**Full reasoning:** `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` summary and §2.2; mockup
+`Docs/v2.0.0/mockups/passphrase-entry.html`.
