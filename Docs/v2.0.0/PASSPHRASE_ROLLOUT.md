@@ -205,7 +205,9 @@ size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the
   install made before 2.1.0 that hasn't opted in keeps it. Retiring it means doing something about those installs:
   required setup at that release, which brings back finding 1 at a later moment, or the PIN path kept for good. To be
   decided after 2.1.0 ships, with how many installs have opted in known. Whatever it is must be the same for every
-  install, so the retirement marks no one.
+  install, so the retirement marks no one;
+- **pairings made on 2.0.1 to 2.0.4** (raised 2026-11-29; §8, items 30 and 31): whether they get the same re-pair note
+  as pairings made before 2.0.1.
 
 The three gaps the opt-in raised were decided 2026-11-28 (above). Stage 2's other part, the model sweep for requirement 5, is still to do (§7.2),
 and so is item 24's check against the long-term slot's derivation.
@@ -1964,6 +1966,13 @@ there and aren't repeated here.
       classical pairing where key binding matters most. *Fixed in 2.0.5 (`decisions.md`, "The in-person key exchange
       commits to its nonces", 2026-11-20):* the words and the routing key are derived over a committed exchange, and a
       re-exchange can't replace a hybrid pairing with a classical one.
+      - **Open, needs a decision (raised 2026-11-29): pairings made on 2.0.1 to 2.0.4.** Their routing keys came
+        from the exchange before the commitment, so a man in the middle of such a pairing may hold one. The fix
+        protects new exchanges only, and existing pairings are untouched (`decisions.md`, 2026-11-20). With the
+        key, that party can pick out the pair's files by their routing labels, the linkage item 30's routing exists
+        to remove. Item 30 already gives pairings made before 2.0.1 a re-pair note in every space (2026-11-27). The
+        question is whether these pairings get the same note, which re-pairing over the committed exchange would
+        clear. Either answer is the same at every depth and on every install, so the note names no space.
 
 ---
 
