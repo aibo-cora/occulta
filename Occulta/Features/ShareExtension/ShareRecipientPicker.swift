@@ -65,6 +65,7 @@ struct ShareRecipientPicker: View {
                                     self.onSelect(.group(groupID))
                                 } label: {
                                     GroupRowV2(group: group)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -131,6 +132,7 @@ struct ShareRecipientPicker: View {
                 self.onSelect(.contact(contact.identifier))
             } label: {
                 ContactRowV2(contact: contact, status: statuses[contact.identifier] ?? .pending, showFingerprint: self.showFingerprints)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
