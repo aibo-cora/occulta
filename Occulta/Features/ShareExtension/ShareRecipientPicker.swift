@@ -39,20 +39,16 @@ struct ShareRecipientPicker: View {
         )
     }
 
-    private var selectableContacts: [Contact.Profile] {
-        ContactListFilter.sortedContacts(
-            ContactListFilter.visibleContacts(self.contacts, atDepth: self.security.currentDepth),
-            matching: self.searchText
-        )
-    }
-
     var body: some View {
         NavigationStack {
             List {
                 let groups     = self.selectableGroups
-                let contacts   = self.selectableContacts
+                // The one derivation of the local DB key for this pass: the depth filter, the sort and search, and
+                // the statuses all open their fields under it, as the contacts tab's body does.
+                let key        = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
+                let contacts   = ContactListFilter.listing(self.contacts, atDepth: self.security.currentDepth, matching: self.searchText, usingKey: key).shown.map(\.contact)
                 // Once per contact: the status opens the key owner hash and, with no keys, the card field.
-                let statuses   = Dictionary(contacts.map { ($0.identifier, $0.verificationStatus) }, uniquingKeysWith: { first, _ in first })
+                let statuses   = ContactListFilter.reads(of: contacts, key: key).mapValues(\.status)
                 let verified   = contacts.filter { statuses[$0.identifier] == .verified }
                 let unverified = contacts.filter { statuses[$0.identifier] == .unverified }
                 let pending    = contacts.filter { statuses[$0.identifier] == .pending }

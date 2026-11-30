@@ -64,6 +64,15 @@ enum ContactListFilter {
         return Listing(visible: visible, shown: shown)
     }
 
+    /// The status and card of each contact, under the pass's key. Empty without one, like the listing.
+    static func reads(of contacts: [Contact.Profile], key: SymmetricKey?) -> [String: (status: VerificationStatus, card: CardState?)] {
+        guard let key else { return [:] }
+
+        let ourHash = (try? Manager.Ambient.keyManager.retrieveIdentity())?.sha256
+
+        return Dictionary(contacts.map { ($0.identifier, $0.statusAndCard(using: key, ourHash: ourHash)) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Contacts visible at `depth`. Everything classified deeper is absent from this list,
     /// which is what keeps sensitive contacts out of a duress-depth view.
     static func visibleContacts(_ contacts: [Contact.Profile], atDepth depth: Int) -> [Contact.Profile] {

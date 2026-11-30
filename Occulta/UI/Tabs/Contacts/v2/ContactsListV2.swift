@@ -67,15 +67,6 @@ struct ContactsV2: View {
         ContactListFilter.visibleContacts(self.contacts, atDepth: self.security.currentDepth)
     }
 
-    /// The status and card of each contact, under the pass's key. Empty without one, like the listing.
-    private func reads(of contacts: [Contact.Profile], key: SymmetricKey?) -> [String: (status: VerificationStatus, card: CardState?)] {
-        guard let key else { return [:] }
-
-        let ourHash = (try? Manager.Ambient.keyManager.retrieveIdentity())?.sha256
-
-        return Dictionary(contacts.map { ($0.identifier, $0.statusAndCard(using: key, ourHash: ourHash)) }, uniquingKeysWith: { first, _ in first })
-    }
-
     var body: some View {
         NavigationStack(path: self.$path) {
             VStack {
@@ -123,7 +114,7 @@ struct ContactsV2: View {
                         let sorted = listing.shown.map(\.contact)
                         // Once per contact: the status opens the key owner hash and, with no keys, the card field.
                         // The card field is read along with it, for the contacts that needed it, so it is decrypted once.
-                        let reads = self.reads(of: sorted, key: key)
+                        let reads = ContactListFilter.reads(of: sorted, key: key)
                         let statuses = reads.mapValues(\.status)
                         let cardLines = reads.compactMapValues { $0.card.flatMap { CardRowLine($0) } }
                         let verified = sorted.filter { statuses[$0.identifier] == .verified }

@@ -154,8 +154,8 @@ struct ContactListFilterGroupTests {
 // MARK: - One key for the pass
 
 /// `listing` is `visibleContacts`, `isEmptyList` and `sortedContacts` under a key derived once, for the contacts
-/// list's body. It has to give exactly what those three give, since the share picker still uses them and the two
-/// screens must not show different people (Bug 25 / Bug 28).
+/// list's body and the share picker's. It has to give exactly what those three give, so that moving to it changes
+/// nobody's place on either screen (Bug 25 / Bug 28).
 @MainActor
 @Suite("ContactListFilter — listing under one key", .ambientTestKeyManager, .serialized)
 struct ContactListFilterListingTests {
@@ -248,6 +248,28 @@ struct ContactStatusUnderKeyTests {
             #expect(keyed.status == direct.status, "\(name)")
             #expect(String(describing: keyed.card) == String(describing: direct.card), "\(name)")
         }
+    }
+
+    /// What the contacts tab and the share picker both draw their sections from.
+    @Test func reads_matchPerCallStatus_keyedByIdentifier() throws {
+        let ours = try Manager.Ambient.keyManager.retrieveIdentity().sha256
+        let key  = try #require(try Manager.Ambient.keyManager.createHybridLocalEncryptionKey())
+        let contacts = [
+            try self.contact(ownerHash: nil),
+            try self.contact(ownerHash: ours),
+            try self.contact(ownerHash: Data(repeating: 7, count: 32)),
+        ]
+
+        let reads = ContactListFilter.reads(of: contacts, key: key)
+
+        #expect(reads.count == contacts.count)
+        for contact in contacts {
+            #expect(reads[contact.identifier]?.status == contact.statusAndCard.status)
+        }
+    }
+
+    @Test func reads_withoutAKey_isEmpty() throws {
+        #expect(ContactListFilter.reads(of: [try self.contact(ownerHash: nil)], key: nil).isEmpty)
     }
 
     @Test func statusAndCard_underKey_readsInPersonKeysAsVerified() throws {
