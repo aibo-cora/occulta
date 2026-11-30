@@ -124,8 +124,11 @@ struct ShareRecipientPicker: View {
     @ViewBuilder
     private func rows(_ items: [Contact.Profile], statuses: [String: VerificationStatus]) -> some View {
         ForEach(items) { contact in
+            // Read now, not in the closure: a contact deleted before the tap would be read detached.
+            let identifier = contact.identifier
+
             Button {
-                self.onSelect(.contact(contact.identifier))
+                self.onSelect(.contact(identifier))
             } label: {
                 ContactRowV2(contact: contact, status: statuses[contact.identifier] ?? .pending, showFingerprint: self.showFingerprints)
                     .contentShape(Rectangle())
