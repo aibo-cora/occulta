@@ -212,16 +212,23 @@ struct ContactManagerRecipientValueTests {
 @Suite("ContactManager.recipients — groups", .ambientTestKeyManager, .serialized)
 struct ContactManagerRecipientGroupsTests {
 
-    private func fixtures() throws -> [Group] {
+    /// Groups whose members are stored contacts, as a real group's are. `member` is visible at every depth.
+    private struct Fixture {
+        let groups: [Group]
+        let contacts: [Contact.Profile]
+    }
+
+    private func fixtures() throws -> Fixture {
+        let member = try makeProfile(given: "Mem", family: "Ber")
         let zulu   = try Group(name: "Zulu")
         let alpha  = try Group(name: "Alpha")
         let deep   = try Group(name: "Deep")
         let empty  = try Group(name: "Empty")
-        try zulu.addMember(UUID().uuidString, atDepth: 0)
-        try zulu.addMember(UUID().uuidString, atDepth: 1)
-        try alpha.addMember(UUID().uuidString, atDepth: 0)
-        try deep.addMember(UUID().uuidString, atDepth: 0)
-        return [zulu, alpha, deep, empty]
+        try zulu.addMember(member.identifier, atDepth: 0)
+        try zulu.addMember(member.identifier, atDepth: 1)
+        try alpha.addMember(member.identifier, atDepth: 0)
+        try deep.addMember(member.identifier, atDepth: 0)
+        return Fixture(groups: [zulu, alpha, deep, empty], contacts: [member])
     }
 
     private func recipients(_ manager: ContactManager, _ groups: [Group], depth: Int = 0, search: String = "") -> ShareRecipients {
@@ -230,38 +237,86 @@ struct ContactManagerRecipientGroupsTests {
 
     @Test(arguments: [0, 1], ["", "zu", "zz"])
     func groups_areTheOnesWithMembersAtTheDepth_sortedAndSearched(depth: Int, search: String) throws {
-        let groups  = try self.fixtures()
-        let manager = try manager(groups: groups)
+        let fixture = try self.fixtures()
+        let manager = try manager(contacts: fixture.contacts, groups: fixture.groups)
 
-        let recipients = self.recipients(manager, groups, depth: depth, search: search)
+        let recipients = self.recipients(manager, fixture.groups, depth: depth, search: search)
 
-        let expected = ContactListFilter.sortedGroups(groups.filter { !$0.members(atDepth: depth).isEmpty }, matching: search)
+        let expected = ContactListFilter.sortedGroups(fixture.groups.filter { !$0.members(atDepth: depth).isEmpty }, matching: search)
         #expect(recipients.groups.map(\.id) == expected.compactMap { $0.readID() })
         #expect(recipients.groups.map(\.name) == expected.map { $0.readName() ?? "Unnamed Group" })
     }
 
     @Test func groupWithNoMembersAtTheDepth_isLeftOut() throws {
-        let groups  = try self.fixtures()
-        let manager = try manager(groups: groups)
+        let fixture = try self.fixtures()
+        let manager = try manager(contacts: fixture.contacts, groups: fixture.groups)
 
-        #expect(self.recipients(manager, groups, depth: 0).groups.count == 3)
-        #expect(self.recipients(manager, groups, depth: 1).groups.map(\.name) == ["Zulu"])
+        #expect(self.recipients(manager, fixture.groups, depth: 0).groups.count == 3)
+        #expect(self.recipients(manager, fixture.groups, depth: 1).groups.map(\.name) == ["Zulu"])
     }
 
     @Test func onlyTheGivenGroups_areOpened() throws {
-        let groups  = try self.fixtures()
-        let manager = try manager(groups: groups)
+        let fixture = try self.fixtures()
+        let manager = try manager(contacts: fixture.contacts, groups: fixture.groups)
 
-        let recipients = self.recipients(manager, [groups[0]])
+        let recipients = self.recipients(manager, [fixture.groups[0]])
 
         #expect(recipients.groups.map(\.name) == ["Zulu"])
     }
 
-    @Test func unreadableName_isShownAsUnnamed() throws {
-        let group = try Group(name: "Gone")
+    // MARK: Members hidden or gone
+
+    /// `encryptGroupBundle` drops members the depth cannot see and throws `groupHasNoMembers` if none are left, so
+    /// the picker must not offer a group on the raw member list. Offering it at a duress depth also shows a
+    /// coercer a group the group screens show as empty there.
+    @Test func groupWhoseOnlyMemberIsHiddenAtTheDepth_isLeftOut() throws {
+        let hidden = try makeProfile(given: "Hid", family: "Den", visibleThroughDepth: 0)
+        let group  = try Group(name: "Quiet")
+        try group.addMember(hidden.identifier, atDepth: 0)
+        try group.addMember(hidden.identifier, atDepth: 1)
+        let manager = try manager(contacts: [hidden], groups: [group])
+
+        #expect(self.recipients(manager, [group], depth: 0).groups.map(\.name) == ["Quiet"])
+        #expect(self.recipients(manager, [group], depth: 1).groups.isEmpty)
+    }
+
+    @Test func groupWithAHiddenAndAVisibleMember_isOffered() throws {
+        let hidden  = try makeProfile(given: "Hid", family: "Den", visibleThroughDepth: 0)
+        let visible = try makeProfile(given: "Vis", family: "Ible")
+        let group   = try Group(name: "Mixed")
+        try group.addMember(hidden.identifier, atDepth: 1)
+        try group.addMember(visible.identifier, atDepth: 1)
+        let manager = try manager(contacts: [hidden, visible], groups: [group])
+
+        #expect(self.recipients(manager, [group], depth: 1).groups.map(\.name) == ["Mixed"])
+    }
+
+    @Test func groupWhoseOnlyMemberIsNotStored_isLeftOut() throws {
+        let group = try Group(name: "Ghosts")
         try group.addMember(UUID().uuidString, atDepth: 0)
-        group.encryptedName = nil
         let manager = try manager(groups: [group])
+
+        #expect(self.recipients(manager, [group]).groups.isEmpty)
+    }
+
+    @Test func groupWhoseOnlyMemberIsSoftDeleted_isLeftOut() throws {
+        let gone  = try makeProfile(given: "Gone", family: "Soon")
+        gone.deletionToken = Data([1])
+        let group = try Group(name: "Leaving")
+        try group.addMember(gone.identifier, atDepth: 0)
+        let manager = try manager(contacts: [gone], groups: [group])
+
+        #expect(self.recipients(manager, [group]).groups.isEmpty)
+    }
+
+    // MARK: Names and identifiers
+
+    @Test func unreadableName_isShownAsUnnamed() throws {
+        let member = try makeProfile(given: "Mem", family: "Ber")
+        let group  = try Group(name: "Gone")
+        try group.addMember(member.identifier, atDepth: 0)
+        group.encryptedName = nil
+        let manager = try manager(contacts: [member], groups: [group])
 
         let row = try #require(self.recipients(manager, [group]).groups.first)
 
@@ -270,10 +325,11 @@ struct ContactManagerRecipientGroupsTests {
     }
 
     @Test func unreadableID_isLeftOut() throws {
-        let group = try Group(name: "Orphan")
-        try group.addMember(UUID().uuidString, atDepth: 0)
+        let member = try makeProfile(given: "Mem", family: "Ber")
+        let group  = try Group(name: "Orphan")
+        try group.addMember(member.identifier, atDepth: 0)
         group.encryptedID = nil
-        let manager = try manager(groups: [group])
+        let manager = try manager(contacts: [member], groups: [group])
 
         #expect(self.recipients(manager, [group]).groups.isEmpty)
     }

@@ -12,6 +12,7 @@
 
 import Foundation
 import SwiftData
+import CryptoKit
 
 /// Opened values, nothing to write back. Not `Contact.Draft`: that is the whole contact in the clear, made to be
 /// edited, and a recipient row needs a name, a mark and a picture.
@@ -36,7 +37,7 @@ struct ShareRecipients {
 
     /// At the depth, searched and sorted.
     let contacts: [ContactChoice]
-    /// Only those with somebody in them at the depth (Bug 73): the picker must not offer a group
+    /// Only those with somebody they would reach at the depth (Bug 73): the picker must not offer a group
     /// `encryptGroupBundle` would throw `groupHasNoMembers` for.
     let groups: [GroupChoice]
 
@@ -81,8 +82,10 @@ extension ContactManager {
             )
         }
 
+        let reachable = self.reachableMembers(of: groups, atDepth: depth, usingKey: key)
+
         let groupChoices = groups
-            .filter { !$0.members(atDepth: depth, usingKey: key).isEmpty }
+            .filter { group in group.members(atDepth: depth, usingKey: key).contains { reachable.contains($0) } }
             .map { (group: $0, name: $0.readName(using: key) ?? "") }
             .filter { search.isEmpty || $0.name.localizedStandardContains(search) }
             .sorted { $0.name < $1.name }
@@ -93,5 +96,24 @@ extension ContactManager {
             }
 
         return ShareRecipients(contacts: contactChoices, groups: groupChoices)
+    }
+
+    /// The identifiers, among the groups' members at `depth`, that a message to the group would reach: stored,
+    /// not deleted, and visible at the depth. A group's stored membership is independent of each contact's own
+    /// visibility, so a member hidden after being added is still in the list. `encryptGroupBundle` drops those
+    /// and throws `groupHasNoMembers` if none are left, and the group screens show them as absent, so a group
+    /// with none left is not offered: offering it would also show a coercer at a duress depth a group the rest of
+    /// the app shows as empty there.
+    private func reachableMembers(of groups: [Group], atDepth depth: Int, usingKey key: SymmetricKey) -> Set<String> {
+        let identifiers = Array(Set(groups.flatMap { $0.members(atDepth: depth, usingKey: key) }))
+
+        guard
+            !identifiers.isEmpty,
+            let members = try? self.modelContext.fetch(FetchDescriptor<Contact.Profile>(
+                predicate: #Predicate { $0.deletionToken == nil && identifiers.contains($0.identifier) }
+            ))
+        else { return [] }
+
+        return Set(members.filter { $0.isVisible(atDepth: depth, usingKey: key) }.map(\.identifier))
     }
 }
