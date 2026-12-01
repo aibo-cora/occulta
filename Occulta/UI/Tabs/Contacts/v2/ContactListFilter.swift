@@ -30,8 +30,8 @@ enum ContactListFilter {
         static let empty = Listing(visible: [], shown: [])
     }
 
-    /// `visibleContacts`, `isEmptyList` and `sortedContacts` for one pass of the list, under a key the caller
-    /// derived once. Those three open the same fields again on every call, and each open derives the key afresh
+    /// `visibleContacts` and `sortedContacts` for one pass of the list, under a key the caller derived once.
+    /// Those two open the same fields again on every call, and each open derives the key afresh
     /// (the Enclave-bound derivation: hangs of 0.7 to 2 s a pass on an iPhone 15 Pro, `Docs/Bugs/v2.1.0/`), so the
     /// list's body paid for them several times over, and the sort paid for them on every comparison.
     ///
@@ -79,13 +79,6 @@ enum ContactListFilter {
         contacts.filter { $0.isVisible(atDepth: depth) }
     }
 
-    /// Whether the contacts screen is in its empty state at `depth`: no trust summary, the create-contact hint.
-    /// Decided on what is visible, not on what is stored. Reading the unfiltered list tells a duress-depth
-    /// viewer whether hidden contacts exist, since a genuinely empty install shows the hint and this would not.
-    static func isEmptyList(_ contacts: [Contact.Profile], atDepth depth: Int) -> Bool {
-        self.visibleContacts(contacts, atDepth: depth).isEmpty
-    }
-
     /// Search-filtered and sorted for display: family name first when either side has one,
     /// given name otherwise.
     static func sortedContacts(_ contacts: [Contact.Profile], matching searchText: String) -> [Contact.Profile] {
@@ -109,14 +102,5 @@ enum ContactListFilter {
             ($0.readName() ?? "").localizedStandardContains(searchText)
         }
         return source.sorted { ($0.readName() ?? "") < ($1.readName() ?? "") }
-    }
-
-    /// Groups that can actually receive a message at `depth`.
-    ///
-    /// Membership is per-depth (Bug 73), so a group can be visible and still have nobody in
-    /// it at the current depth. `encryptGroupBundle` throws `groupHasNoMembers` for those —
-    /// filtering here means the picker never offers a recipient that cannot be encrypted for.
-    static func groupsWithMembers(_ groups: [Group], atDepth depth: Int) -> [Group] {
-        groups.filter { !$0.members(atDepth: depth).isEmpty }
     }
 }

@@ -5,9 +5,9 @@
 //  Who a staged share gets encrypted for. Presented by `RootView` only from the .unlocked
 //  phase, so the PIN is always answered before this list is drawn (Bug 84).
 //
-//  Rows, headers, filtering, and sort order are the contacts tab's own — `ContactRowV2`,
-//  `GroupRowV2`, `SectionHeaderV2`, `ContactListFilter` — so the two screens cannot show a
-//  different set of people at the same depth.
+//  Who is listed and in what order is the contacts tab's own (`ContactListFilter`, through
+//  `ContactManager.recipients`), so the two screens cannot show a different set of people at the same
+//  depth. The picker keeps `@Query` for the identifiers and draws opened values (`ShareRecipients`).
 //
 
 import SwiftUI
@@ -25,46 +25,39 @@ struct ShareRecipientPicker: View {
 
     @State private var searchText = ""
 
-    @AppStorage("showFingerprints") private var showFingerprints = false
-
     @Environment(Manager.Security.self) private var security
+    @Environment(ContactManager.self) private var contactManager
 
+    /// Read in `body` only for their identifiers: they say when somebody is added or removed, and the manager
+    /// opens what the rows draw.
     @Query(Contact.Profile.descriptor) private var contacts: [Contact.Profile]
     @Query private var groups: [Group]
-
-    private var selectableGroups: [Group] {
-        ContactListFilter.sortedGroups(
-            ContactListFilter.groupsWithMembers(self.groups, atDepth: self.security.currentDepth),
-            matching: self.searchText
-        )
-    }
 
     var body: some View {
         NavigationStack {
             List {
-                let groups     = self.selectableGroups
-                // The one derivation of the local DB key for this pass: the depth filter, the sort and search, and
-                // the statuses all open their fields under it, as the contacts tab's body does.
-                let key        = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
-                let contacts   = ContactListFilter.listing(self.contacts, atDepth: self.security.currentDepth, matching: self.searchText, usingKey: key).shown.map(\.contact)
-                // Once per contact: the status opens the key owner hash and, with no keys, the card field.
-                let statuses   = ContactListFilter.reads(of: contacts, key: key).mapValues(\.status)
-                let verified   = contacts.filter { statuses[$0.identifier] == .verified }
-                let unverified = contacts.filter { statuses[$0.identifier] == .unverified }
-                let pending    = contacts.filter { statuses[$0.identifier] == .pending }
+                let recipients = self.contactManager.recipients(
+                    contactIdentifiers: self.contacts.map(\.identifier),
+                    groupIDs: self.groups.map(\.persistentModelID),
+                    atDepth: self.security.currentDepth,
+                    matching: self.searchText
+                )
+                let groups     = recipients.groups
+                let contacts   = recipients.contacts
+                let verified   = contacts.filter { $0.status == .verified }
+                let unverified = contacts.filter { $0.status == .unverified }
+                let pending    = contacts.filter { $0.status == .pending }
 
                 if !groups.isEmpty {
                     Section {
-                        ForEach(groups) { group in
-                            if let groupID = group.readID() {
-                                Button {
-                                    self.onSelect(.group(groupID))
-                                } label: {
-                                    GroupRowV2(group: group)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
+                        ForEach(groups) { choice in
+                            Button {
+                                self.onSelect(.group(choice.id))
+                            } label: {
+                                GroupChoiceRow(choice: choice)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     } header: {
                         SectionHeaderV2(label: "GROUPS")
@@ -72,11 +65,11 @@ struct ShareRecipientPicker: View {
                 }
 
                 if !verified.isEmpty {
-                    Section { self.rows(verified, statuses: statuses) } header: { SectionHeaderV2(status: .verified) }
+                    Section { self.rows(verified) } header: { SectionHeaderV2(status: .verified) }
                 }
                 if !unverified.isEmpty {
                     Section {
-                        self.rows(unverified, statuses: statuses)
+                        self.rows(unverified)
                     } header: {
                         SectionHeaderV2(status: .unverified)
                     } footer: {
@@ -84,7 +77,7 @@ struct ShareRecipientPicker: View {
                     }
                 }
                 if !pending.isEmpty {
-                    Section { self.rows(pending, statuses: statuses) } header: { SectionHeaderV2(status: .pending) }
+                    Section { self.rows(pending) } header: { SectionHeaderV2(status: .pending) }
                 }
 
                 if groups.isEmpty && contacts.isEmpty {
@@ -122,15 +115,12 @@ struct ShareRecipientPicker: View {
     }
 
     @ViewBuilder
-    private func rows(_ items: [Contact.Profile], statuses: [String: VerificationStatus]) -> some View {
-        ForEach(items) { contact in
-            // Read now, not in the closure: a contact deleted before the tap would be read detached.
-            let identifier = contact.identifier
-
+    private func rows(_ items: [ShareRecipients.ContactChoice]) -> some View {
+        ForEach(items) { choice in
             Button {
-                self.onSelect(.contact(identifier))
+                self.onSelect(.contact(choice.identifier))
             } label: {
-                ContactRowV2(contact: contact, status: statuses[contact.identifier] ?? .pending, showFingerprint: self.showFingerprints)
+                ContactChoiceRow(choice: choice)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

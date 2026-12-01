@@ -121,41 +121,11 @@ struct ContactListFilterSortTests {
     }
 }
 
-// MARK: - Group eligibility
-
-@MainActor
-@Suite("ContactListFilter — group eligibility", .ambientTestKeyManager, .serialized)
-struct ContactListFilterGroupTests {
-
-    @Test func groupWithMembersAtDepth_isOffered() throws {
-        let group = try Group(name: "Field Team")
-        try group.addMember(UUID().uuidString, atDepth: 0)
-
-        #expect(ContactListFilter.groupsWithMembers([group], atDepth: 0).count == 1)
-    }
-
-    /// Membership is per-depth (Bug 73). A group populated only at depth 0 has nobody in it
-    /// at depth 1, and `encryptGroupBundle` would throw `groupHasNoMembers` — so the picker
-    /// must not offer it there.
-    @Test func groupEmptyAtCurrentDepth_isNotOffered() throws {
-        let group = try Group(name: "Field Team")
-        try group.addMember(UUID().uuidString, atDepth: 0)
-
-        #expect(ContactListFilter.groupsWithMembers([group], atDepth: 1).isEmpty)
-    }
-
-    @Test func groupWithNoMembersAnywhere_isNotOffered() throws {
-        let group = try Group(name: "Empty")
-
-        #expect(ContactListFilter.groupsWithMembers([group], atDepth: 0).isEmpty)
-    }
-}
-
 // MARK: - One key for the pass
 
-/// `listing` is `visibleContacts`, `isEmptyList` and `sortedContacts` under a key derived once, for the contacts
-/// list's body and the share picker's. It has to give exactly what those three give, so that moving to it changes
-/// nobody's place on either screen (Bug 25 / Bug 28).
+/// `listing` is `visibleContacts` and `sortedContacts` under a key derived once, for the contacts list's body and
+/// the share picker's. It has to give exactly what those two give, so that moving to it changes nobody's place on
+/// either screen (Bug 25 / Bug 28).
 @MainActor
 @Suite("ContactListFilter — listing under one key", .ambientTestKeyManager, .serialized)
 struct ContactListFilterListingTests {
@@ -176,7 +146,7 @@ struct ContactListFilterListingTests {
     }
 
     @Test(arguments: [0, 1, 2], ["", "acme", "an", "zz"])
-    func listing_matchesTheThreeCallsItReplaces(depth: Int, search: String) throws {
+    func listing_matchesTheTwoCallsItReplaces(depth: Int, search: String) throws {
         let contacts = try self.fixtures()
         let key = try self.key()
 
@@ -186,7 +156,6 @@ struct ContactListFilterListingTests {
 
         #expect(listing.visible.map(\.contact.identifier) == expectedVisible.map(\.identifier))
         #expect(listing.shown.map(\.contact.identifier) == expectedShown.map(\.identifier))
-        #expect(listing.visible.isEmpty == ContactListFilter.isEmptyList(contacts, atDepth: depth))
     }
 
     @Test func listing_carriesTheDecryptedNames() throws {

@@ -1,0 +1,280 @@
+//
+//  ContactManagerRecipientsTests.swift
+//  OccultaTests
+//
+//  `ContactManager.recipients` builds what the share picker draws from identifiers alone. The people it lists
+//  have to be the ones `ContactListFilter` lists at the depth, in the same order, since the contacts tab draws
+//  from the same filter (Bug 25 / Bug 28); every value has to be what the old row opened for itself; and only
+//  the identifiers it is given may be opened.
+//
+
+import Testing
+import Foundation
+import SwiftData
+import CryptoKit
+@testable import Occulta
+
+// MARK: - Helpers
+
+@MainActor
+private func sealed(_ value: String) throws -> String {
+    guard let encrypted = try Data(value.utf8).encrypt() else {
+        Issue.record("Could not encrypt fixture value")
+        return ""
+    }
+    return encrypted.base64EncodedString()
+}
+
+@MainActor
+private func makeProfile(
+    given: String = "",
+    family: String = "",
+    visibleThroughDepth: Int? = nil,
+    ownerHash: Data? = nil,
+    image: Data? = nil,
+    thumbnail: Data? = nil
+) throws -> Contact.Profile {
+    let profile = Contact.Profile(
+        identifier: UUID().uuidString,
+        givenName: try sealed(given), familyName: try sealed(family), middleName: "",
+        nickname: "", organizationName: try sealed(""), departmentName: "", jobTitle: ""
+    )
+    if let visibleThroughDepth {
+        profile.visibleThroughDepth = try JSONEncoder().encode(visibleThroughDepth).encrypt()
+    }
+    if let ownerHash {
+        profile.contactPublicKeys = [
+            Contact.Profile.Key(
+                material: try Data(count: 65).encrypt(),
+                owner: try #require(try ownerHash.encrypt()),
+                date: try #require(try Data("0".utf8).encrypt())
+            )
+        ]
+    }
+    if let image     { profile.imageData          = try image.encrypt() }
+    if let thumbnail { profile.thumbnailImageData = try thumbnail.encrypt() }
+    return profile
+}
+
+/// A manager over an in-memory store, the contacts and groups inserted and saved.
+@MainActor
+private func manager(contacts: [Contact.Profile] = [], groups: [Group] = []) throws -> ContactManager {
+    let schema = Schema([
+        Group.self,
+        Contact.Profile.self,
+        Contact.Profile.PhoneNumber.self,
+        Contact.Profile.EmailAddress.self,
+        Contact.Profile.PostalAddress.self,
+        Contact.Profile.URLAddress.self,
+        Contact.Profile.Key.self,
+        Message.Draft.self,
+    ])
+    let container = try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let manager   = ContactManager(modelContainer: container, security: Manager.Security(modelContainer: container, keyManager: TestKeyManager()))
+
+    contacts.forEach { manager.modelContext.insert($0) }
+    groups.forEach   { manager.modelContext.insert($0) }
+    try manager.modelContext.save()
+
+    return manager
+}
+
+// MARK: - Who is listed
+
+@MainActor
+@Suite("ContactManager.recipients — contacts", .ambientTestKeyManager, .serialized)
+struct ContactManagerRecipientContactsTests {
+
+    private func fixtures() throws -> [Contact.Profile] {
+        [
+            try makeProfile(given: "Ann", family: "Zeta"),
+            try makeProfile(given: "Bob", family: "Alpha"),
+            try makeProfile(given: "Cy",  family: "Mid", visibleThroughDepth: 1),
+            try makeProfile(given: "Hid", family: "Den", visibleThroughDepth: 0),
+            try makeProfile(given: "Bea"),
+            try makeProfile(given: "Abe"),
+        ]
+    }
+
+    @Test(arguments: [0, 1, 2], ["", "an", "zz"])
+    func contacts_areTheOnesTheFilterListsInTheSameOrder(depth: Int, search: String) throws {
+        let contacts = try self.fixtures()
+        let manager  = try manager(contacts: contacts)
+
+        let recipients = manager.recipients(
+            contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: depth, matching: search
+        )
+
+        let key      = try Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
+        let expected = ContactListFilter.listing(contacts, atDepth: depth, matching: search, usingKey: key).shown
+        #expect(recipients.contacts.map(\.identifier) == expected.map(\.contact.identifier))
+    }
+
+    @Test func contacts_carryTheDecryptedNames() throws {
+        let contacts = try self.fixtures()
+        let manager  = try manager(contacts: contacts)
+
+        let recipients = manager.recipients(contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 0, matching: "")
+
+        #expect(recipients.contacts.first { $0.familyName == "Zeta" }?.givenName == "Ann")
+        #expect(recipients.contacts.first { $0.givenName == "Abe" }?.familyName == "")
+    }
+
+    @Test func hiddenContact_isNotListed() throws {
+        let contacts = try self.fixtures()
+        let manager  = try manager(contacts: contacts)
+
+        let recipients = manager.recipients(contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 1, matching: "")
+
+        #expect(recipients.contacts.contains { $0.familyName == "Den" } == false)
+        #expect(recipients.contacts.count == 5)
+    }
+
+    @Test func onlyTheGivenIdentifiers_areOpened() throws {
+        let contacts = try self.fixtures()
+        let manager  = try manager(contacts: contacts)
+        let wanted   = [contacts[0].identifier, contacts[1].identifier, "not-a-contact"]
+
+        let recipients = manager.recipients(contactIdentifiers: wanted, groupIDs: [], atDepth: 0, matching: "")
+
+        #expect(Set(recipients.contacts.map(\.identifier)) == Set([contacts[0].identifier, contacts[1].identifier]))
+    }
+
+    @Test func softDeletedContact_isNotListed() throws {
+        let gone = try makeProfile(given: "Gone", family: "Soon")
+        gone.deletionToken = Data([1])
+        let kept = try makeProfile(given: "Kept", family: "Here")
+        let manager = try manager(contacts: [gone, kept])
+
+        let recipients = manager.recipients(contactIdentifiers: [gone.identifier, kept.identifier], groupIDs: [], atDepth: 0, matching: "")
+
+        #expect(recipients.contacts.map(\.identifier) == [kept.identifier])
+    }
+
+    @Test func noIdentifiers_listsNobody() throws {
+        let manager = try manager(contacts: try self.fixtures())
+
+        #expect(manager.recipients(contactIdentifiers: [], groupIDs: [], atDepth: 0, matching: "").contacts.isEmpty)
+    }
+}
+
+// MARK: - What a contact carries
+
+@MainActor
+@Suite("ContactManager.recipients — contact values", .ambientTestKeyManager, .serialized)
+struct ContactManagerRecipientValueTests {
+
+    private func ours() throws -> Data { try Manager.Ambient.keyManager.retrieveIdentity().sha256 }
+
+    @Test func status_isWhatTheContactReadsAs() throws {
+        let contacts = [
+            try makeProfile(given: "No",    family: "Keys"),
+            try makeProfile(given: "In",    family: "Person", ownerHash: try self.ours()),
+            try makeProfile(given: "Other", family: "Owner",  ownerHash: Data(repeating: 7, count: 32)),
+        ]
+        let manager = try manager(contacts: contacts)
+
+        let recipients = manager.recipients(contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 0, matching: "")
+
+        #expect(recipients.contacts.count == 3)
+        for contact in contacts {
+            #expect(recipients.contacts.first { $0.identifier == contact.identifier }?.status == contact.statusAndCard.status)
+        }
+    }
+
+    private func avatar(of contact: Contact.Profile) throws -> Data? {
+        let recipients = try manager(contacts: [contact]).recipients(
+            contactIdentifiers: [contact.identifier], groupIDs: [], atDepth: 0, matching: ""
+        )
+        return try #require(recipients.contacts.first).avatar
+    }
+
+    @Test func thumbnail_isPreferredToTheFullPicture() throws {
+        let contact = try makeProfile(given: "A", family: "B", image: Data([1, 2, 3]), thumbnail: Data([9]))
+
+        #expect(try self.avatar(of: contact) == Data([9]))
+    }
+
+    @Test func fullPicture_isUsedWhenThereIsNoThumbnail() throws {
+        let contact = try makeProfile(given: "A", family: "B", image: Data([1, 2, 3]))
+
+        #expect(try self.avatar(of: contact) == Data([1, 2, 3]))
+    }
+
+    @Test func noPicture_isNil() throws {
+        #expect(try self.avatar(of: try makeProfile(given: "A", family: "B")) == nil)
+    }
+}
+
+// MARK: - Groups
+
+@MainActor
+@Suite("ContactManager.recipients — groups", .ambientTestKeyManager, .serialized)
+struct ContactManagerRecipientGroupsTests {
+
+    private func fixtures() throws -> [Group] {
+        let zulu   = try Group(name: "Zulu")
+        let alpha  = try Group(name: "Alpha")
+        let deep   = try Group(name: "Deep")
+        let empty  = try Group(name: "Empty")
+        try zulu.addMember(UUID().uuidString, atDepth: 0)
+        try zulu.addMember(UUID().uuidString, atDepth: 1)
+        try alpha.addMember(UUID().uuidString, atDepth: 0)
+        try deep.addMember(UUID().uuidString, atDepth: 0)
+        return [zulu, alpha, deep, empty]
+    }
+
+    private func recipients(_ manager: ContactManager, _ groups: [Group], depth: Int = 0, search: String = "") -> ShareRecipients {
+        manager.recipients(contactIdentifiers: [], groupIDs: groups.map(\.persistentModelID), atDepth: depth, matching: search)
+    }
+
+    @Test(arguments: [0, 1], ["", "zu", "zz"])
+    func groups_areTheOnesWithMembersAtTheDepth_sortedAndSearched(depth: Int, search: String) throws {
+        let groups  = try self.fixtures()
+        let manager = try manager(groups: groups)
+
+        let recipients = self.recipients(manager, groups, depth: depth, search: search)
+
+        let expected = ContactListFilter.sortedGroups(groups.filter { !$0.members(atDepth: depth).isEmpty }, matching: search)
+        #expect(recipients.groups.map(\.id) == expected.compactMap { $0.readID() })
+        #expect(recipients.groups.map(\.name) == expected.map { $0.readName() ?? "Unnamed Group" })
+    }
+
+    @Test func groupWithNoMembersAtTheDepth_isLeftOut() throws {
+        let groups  = try self.fixtures()
+        let manager = try manager(groups: groups)
+
+        #expect(self.recipients(manager, groups, depth: 0).groups.count == 3)
+        #expect(self.recipients(manager, groups, depth: 1).groups.map(\.name) == ["Zulu"])
+    }
+
+    @Test func onlyTheGivenGroups_areOpened() throws {
+        let groups  = try self.fixtures()
+        let manager = try manager(groups: groups)
+
+        let recipients = self.recipients(manager, [groups[0]])
+
+        #expect(recipients.groups.map(\.name) == ["Zulu"])
+    }
+
+    @Test func unreadableName_isShownAsUnnamed() throws {
+        let group = try Group(name: "Gone")
+        try group.addMember(UUID().uuidString, atDepth: 0)
+        group.encryptedName = nil
+        let manager = try manager(groups: [group])
+
+        let row = try #require(self.recipients(manager, [group]).groups.first)
+
+        #expect(row.name == "Unnamed Group")
+        #expect(row.id == group.readID())
+    }
+
+    @Test func unreadableID_isLeftOut() throws {
+        let group = try Group(name: "Orphan")
+        try group.addMember(UUID().uuidString, atDepth: 0)
+        group.encryptedID = nil
+        let manager = try manager(groups: [group])
+
+        #expect(self.recipients(manager, [group]).groups.isEmpty)
+    }
+}
