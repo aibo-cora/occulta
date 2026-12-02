@@ -357,3 +357,29 @@ struct ShareRecipientsModelGroupsTests {
         #expect(try self.recipients(store, [group]).groups.isEmpty)
     }
 }
+
+// MARK: - The picker's contact query
+
+@MainActor
+@Suite("Contact.Profile.identifiersDescriptor", .ambientTestKeyManager, .serialized)
+struct ContactIdentifiersDescriptorTests {
+
+    @Test func fetchesTheIdentifiersOfTheContactsThatAreNotDeleted() throws {
+        let kept = try makeProfile(given: "Kept", family: "Here")
+        let gone = try makeProfile(given: "Gone", family: "Soon")
+        gone.deletionToken = Data([1])
+        let store = try makeStore(contacts: [kept, gone])
+
+        let fetched = try ModelContext(store.container).fetch(Contact.Profile.identifiersDescriptor)
+
+        #expect(fetched.map(\.identifier) == [kept.identifier])
+    }
+
+    /// The query exists for the identifiers and for hearing of an insert or a delete; the model opens the rest.
+    @Test func fetchesOnlyTheIdentifierColumn_andDoesNotSort() {
+        let descriptor = Contact.Profile.identifiersDescriptor
+
+        #expect(descriptor.propertiesToFetch == [\Contact.Profile.identifier])
+        #expect(descriptor.sortBy.isEmpty)
+    }
+}

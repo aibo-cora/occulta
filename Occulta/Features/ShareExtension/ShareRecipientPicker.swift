@@ -32,8 +32,8 @@ struct ShareRecipientPicker: View {
     @State private var model = ShareRecipientsModel()
 
     /// Read in `body` only for their identifiers: they say when somebody is added or removed, and the model
-    /// opens what the rows draw.
-    @Query(Contact.Profile.descriptor) private var contacts: [Contact.Profile]
+    /// opens what the rows draw. The contacts query fetches that one column.
+    @Query(Contact.Profile.identifiersDescriptor) private var contacts: [Contact.Profile]
     @Query private var groups: [Group]
 
     var body: some View {
