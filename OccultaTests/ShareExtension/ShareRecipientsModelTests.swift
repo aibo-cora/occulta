@@ -1,8 +1,8 @@
 //
-//  ContactManagerRecipientsTests.swift
+//  ShareRecipientsModelTests.swift
 //  OccultaTests
 //
-//  `ContactManager.recipients` builds what the share picker draws from identifiers alone. The people it lists
+//  `ShareRecipientsModel` builds what the share picker draws from identifiers alone. The people it lists
 //  have to be the ones `ContactListFilter` lists at the depth, in the same order, since the contacts tab draws
 //  from the same filter (Bug 25 / Bug 28); every value has to be what the old row opened for itself; and only
 //  the identifiers it is given may be opened.
@@ -56,9 +56,14 @@ private func makeProfile(
     return profile
 }
 
-/// A manager over an in-memory store, the contacts and groups inserted and saved.
+/// An in-memory store with the contacts and groups saved. The context stays with it, since the fixtures belong to it.
+private struct Store {
+    let container: ModelContainer
+    let context: ModelContext
+}
+
 @MainActor
-private func manager(contacts: [Contact.Profile] = [], groups: [Group] = []) throws -> ContactManager {
+private func makeStore(contacts: [Contact.Profile] = [], groups: [Group] = []) throws -> Store {
     let schema = Schema([
         Group.self,
         Contact.Profile.self,
@@ -70,20 +75,37 @@ private func manager(contacts: [Contact.Profile] = [], groups: [Group] = []) thr
         Message.Draft.self,
     ])
     let container = try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-    let manager   = ContactManager(modelContainer: container, security: Manager.Security(modelContainer: container, keyManager: TestKeyManager()))
+    let context   = ModelContext(container)
 
-    contacts.forEach { manager.modelContext.insert($0) }
-    groups.forEach   { manager.modelContext.insert($0) }
-    try manager.modelContext.save()
+    contacts.forEach { context.insert($0) }
+    groups.forEach   { context.insert($0) }
+    try context.save()
 
-    return manager
+    return Store(container: container, context: context)
+}
+
+/// What the picker would draw for these inputs, from a model loaded the way the picker loads it.
+@MainActor
+private func opened(
+    in store: Store,
+    contactIdentifiers: [String],
+    groupIDs: [PersistentIdentifier],
+    atDepth depth: Int,
+    matching search: String
+) throws -> ShareRecipients {
+    let model = ShareRecipientsModel()
+    model.load(
+        ShareRecipientsModel.Inputs(contactIdentifiers: contactIdentifiers, groupIDs: groupIDs, depth: depth, search: search),
+        in: store.container
+    )
+    return try #require(model.recipients)
 }
 
 // MARK: - Who is listed
 
 @MainActor
-@Suite("ContactManager.recipients — contacts", .ambientTestKeyManager, .serialized)
-struct ContactManagerRecipientContactsTests {
+@Suite("ShareRecipientsModel — contacts", .ambientTestKeyManager, .serialized)
+struct ShareRecipientsModelContactsTests {
 
     private func fixtures() throws -> [Contact.Profile] {
         [
@@ -99,9 +121,9 @@ struct ContactManagerRecipientContactsTests {
     @Test(arguments: [0, 1, 2], ["", "an", "zz"])
     func contacts_areTheOnesTheFilterListsInTheSameOrder(depth: Int, search: String) throws {
         let contacts = try self.fixtures()
-        let manager  = try manager(contacts: contacts)
+        let store    = try makeStore(contacts: contacts)
 
-        let recipients = manager.recipients(
+        let recipients = try opened(in: store, 
             contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: depth, matching: search
         )
 
@@ -112,9 +134,9 @@ struct ContactManagerRecipientContactsTests {
 
     @Test func contacts_carryTheDecryptedNames() throws {
         let contacts = try self.fixtures()
-        let manager  = try manager(contacts: contacts)
+        let store    = try makeStore(contacts: contacts)
 
-        let recipients = manager.recipients(contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 0, matching: "")
+        let recipients = try opened(in: store, contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 0, matching: "")
 
         #expect(recipients.contacts.first { $0.familyName == "Zeta" }?.givenName == "Ann")
         #expect(recipients.contacts.first { $0.givenName == "Abe" }?.familyName == "")
@@ -122,9 +144,9 @@ struct ContactManagerRecipientContactsTests {
 
     @Test func hiddenContact_isNotListed() throws {
         let contacts = try self.fixtures()
-        let manager  = try manager(contacts: contacts)
+        let store    = try makeStore(contacts: contacts)
 
-        let recipients = manager.recipients(contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 1, matching: "")
+        let recipients = try opened(in: store, contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 1, matching: "")
 
         #expect(recipients.contacts.contains { $0.familyName == "Den" } == false)
         #expect(recipients.contacts.count == 5)
@@ -132,10 +154,10 @@ struct ContactManagerRecipientContactsTests {
 
     @Test func onlyTheGivenIdentifiers_areOpened() throws {
         let contacts = try self.fixtures()
-        let manager  = try manager(contacts: contacts)
+        let store    = try makeStore(contacts: contacts)
         let wanted   = [contacts[0].identifier, contacts[1].identifier, "not-a-contact"]
 
-        let recipients = manager.recipients(contactIdentifiers: wanted, groupIDs: [], atDepth: 0, matching: "")
+        let recipients = try opened(in: store, contactIdentifiers: wanted, groupIDs: [], atDepth: 0, matching: "")
 
         #expect(Set(recipients.contacts.map(\.identifier)) == Set([contacts[0].identifier, contacts[1].identifier]))
     }
@@ -144,25 +166,25 @@ struct ContactManagerRecipientContactsTests {
         let gone = try makeProfile(given: "Gone", family: "Soon")
         gone.deletionToken = Data([1])
         let kept = try makeProfile(given: "Kept", family: "Here")
-        let manager = try manager(contacts: [gone, kept])
+        let store = try makeStore(contacts: [gone, kept])
 
-        let recipients = manager.recipients(contactIdentifiers: [gone.identifier, kept.identifier], groupIDs: [], atDepth: 0, matching: "")
+        let recipients = try opened(in: store, contactIdentifiers: [gone.identifier, kept.identifier], groupIDs: [], atDepth: 0, matching: "")
 
         #expect(recipients.contacts.map(\.identifier) == [kept.identifier])
     }
 
     @Test func noIdentifiers_listsNobody() throws {
-        let manager = try manager(contacts: try self.fixtures())
+        let store = try makeStore(contacts: try self.fixtures())
 
-        #expect(manager.recipients(contactIdentifiers: [], groupIDs: [], atDepth: 0, matching: "").contacts.isEmpty)
+        #expect(try opened(in: store, contactIdentifiers: [], groupIDs: [], atDepth: 0, matching: "").contacts.isEmpty)
     }
 }
 
 // MARK: - What a contact carries
 
 @MainActor
-@Suite("ContactManager.recipients — contact values", .ambientTestKeyManager, .serialized)
-struct ContactManagerRecipientValueTests {
+@Suite("ShareRecipientsModel — contact values", .ambientTestKeyManager, .serialized)
+struct ShareRecipientsModelValueTests {
 
     private func ours() throws -> Data { try Manager.Ambient.keyManager.retrieveIdentity().sha256 }
 
@@ -172,9 +194,9 @@ struct ContactManagerRecipientValueTests {
             try makeProfile(given: "In",    family: "Person", ownerHash: try self.ours()),
             try makeProfile(given: "Other", family: "Owner",  ownerHash: Data(repeating: 7, count: 32)),
         ]
-        let manager = try manager(contacts: contacts)
+        let store = try makeStore(contacts: contacts)
 
-        let recipients = manager.recipients(contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 0, matching: "")
+        let recipients = try opened(in: store, contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: 0, matching: "")
 
         #expect(recipients.contacts.count == 3)
         for contact in contacts {
@@ -183,7 +205,8 @@ struct ContactManagerRecipientValueTests {
     }
 
     private func avatar(of contact: Contact.Profile) throws -> Data? {
-        let recipients = try manager(contacts: [contact]).recipients(
+        let recipients = try opened(
+            in: try makeStore(contacts: [contact]),
             contactIdentifiers: [contact.identifier], groupIDs: [], atDepth: 0, matching: ""
         )
         return try #require(recipients.contacts.first).avatar
@@ -209,8 +232,8 @@ struct ContactManagerRecipientValueTests {
 // MARK: - Groups
 
 @MainActor
-@Suite("ContactManager.recipients — groups", .ambientTestKeyManager, .serialized)
-struct ContactManagerRecipientGroupsTests {
+@Suite("ShareRecipientsModel — groups", .ambientTestKeyManager, .serialized)
+struct ShareRecipientsModelGroupsTests {
 
     /// Groups whose members are stored contacts, as a real group's are. `member` is visible at every depth.
     private struct Fixture {
@@ -231,16 +254,16 @@ struct ContactManagerRecipientGroupsTests {
         return Fixture(groups: [zulu, alpha, deep, empty], contacts: [member])
     }
 
-    private func recipients(_ manager: ContactManager, _ groups: [Group], depth: Int = 0, search: String = "") -> ShareRecipients {
-        manager.recipients(contactIdentifiers: [], groupIDs: groups.map(\.persistentModelID), atDepth: depth, matching: search)
+    private func recipients(_ store: Store, _ groups: [Group], depth: Int = 0, search: String = "") throws -> ShareRecipients {
+        try opened(in: store, contactIdentifiers: [], groupIDs: groups.map(\.persistentModelID), atDepth: depth, matching: search)
     }
 
     @Test(arguments: [0, 1], ["", "zu", "zz"])
     func groups_areTheOnesWithMembersAtTheDepth_sortedAndSearched(depth: Int, search: String) throws {
         let fixture = try self.fixtures()
-        let manager = try manager(contacts: fixture.contacts, groups: fixture.groups)
+        let store = try makeStore(contacts: fixture.contacts, groups: fixture.groups)
 
-        let recipients = self.recipients(manager, fixture.groups, depth: depth, search: search)
+        let recipients = try self.recipients(store, fixture.groups, depth: depth, search: search)
 
         let expected = ContactListFilter.sortedGroups(fixture.groups.filter { !$0.members(atDepth: depth).isEmpty }, matching: search)
         #expect(recipients.groups.map(\.id) == expected.compactMap { $0.readID() })
@@ -249,17 +272,17 @@ struct ContactManagerRecipientGroupsTests {
 
     @Test func groupWithNoMembersAtTheDepth_isLeftOut() throws {
         let fixture = try self.fixtures()
-        let manager = try manager(contacts: fixture.contacts, groups: fixture.groups)
+        let store = try makeStore(contacts: fixture.contacts, groups: fixture.groups)
 
-        #expect(self.recipients(manager, fixture.groups, depth: 0).groups.count == 3)
-        #expect(self.recipients(manager, fixture.groups, depth: 1).groups.map(\.name) == ["Zulu"])
+        #expect(try self.recipients(store, fixture.groups, depth: 0).groups.count == 3)
+        #expect(try self.recipients(store, fixture.groups, depth: 1).groups.map(\.name) == ["Zulu"])
     }
 
     @Test func onlyTheGivenGroups_areOpened() throws {
         let fixture = try self.fixtures()
-        let manager = try manager(contacts: fixture.contacts, groups: fixture.groups)
+        let store = try makeStore(contacts: fixture.contacts, groups: fixture.groups)
 
-        let recipients = self.recipients(manager, [fixture.groups[0]])
+        let recipients = try self.recipients(store, [fixture.groups[0]])
 
         #expect(recipients.groups.map(\.name) == ["Zulu"])
     }
@@ -274,10 +297,10 @@ struct ContactManagerRecipientGroupsTests {
         let group  = try Group(name: "Quiet")
         try group.addMember(hidden.identifier, atDepth: 0)
         try group.addMember(hidden.identifier, atDepth: 1)
-        let manager = try manager(contacts: [hidden], groups: [group])
+        let store = try makeStore(contacts: [hidden], groups: [group])
 
-        #expect(self.recipients(manager, [group], depth: 0).groups.map(\.name) == ["Quiet"])
-        #expect(self.recipients(manager, [group], depth: 1).groups.isEmpty)
+        #expect(try self.recipients(store, [group], depth: 0).groups.map(\.name) == ["Quiet"])
+        #expect(try self.recipients(store, [group], depth: 1).groups.isEmpty)
     }
 
     @Test func groupWithAHiddenAndAVisibleMember_isOffered() throws {
@@ -286,17 +309,17 @@ struct ContactManagerRecipientGroupsTests {
         let group   = try Group(name: "Mixed")
         try group.addMember(hidden.identifier, atDepth: 1)
         try group.addMember(visible.identifier, atDepth: 1)
-        let manager = try manager(contacts: [hidden, visible], groups: [group])
+        let store = try makeStore(contacts: [hidden, visible], groups: [group])
 
-        #expect(self.recipients(manager, [group], depth: 1).groups.map(\.name) == ["Mixed"])
+        #expect(try self.recipients(store, [group], depth: 1).groups.map(\.name) == ["Mixed"])
     }
 
     @Test func groupWhoseOnlyMemberIsNotStored_isLeftOut() throws {
         let group = try Group(name: "Ghosts")
         try group.addMember(UUID().uuidString, atDepth: 0)
-        let manager = try manager(groups: [group])
+        let store = try makeStore(groups: [group])
 
-        #expect(self.recipients(manager, [group]).groups.isEmpty)
+        #expect(try self.recipients(store, [group]).groups.isEmpty)
     }
 
     @Test func groupWhoseOnlyMemberIsSoftDeleted_isLeftOut() throws {
@@ -304,9 +327,9 @@ struct ContactManagerRecipientGroupsTests {
         gone.deletionToken = Data([1])
         let group = try Group(name: "Leaving")
         try group.addMember(gone.identifier, atDepth: 0)
-        let manager = try manager(contacts: [gone], groups: [group])
+        let store = try makeStore(contacts: [gone], groups: [group])
 
-        #expect(self.recipients(manager, [group]).groups.isEmpty)
+        #expect(try self.recipients(store, [group]).groups.isEmpty)
     }
 
     // MARK: Names and identifiers
@@ -316,9 +339,9 @@ struct ContactManagerRecipientGroupsTests {
         let group  = try Group(name: "Gone")
         try group.addMember(member.identifier, atDepth: 0)
         group.encryptedName = nil
-        let manager = try manager(contacts: [member], groups: [group])
+        let store = try makeStore(contacts: [member], groups: [group])
 
-        let row = try #require(self.recipients(manager, [group]).groups.first)
+        let row = try #require(try self.recipients(store, [group]).groups.first)
 
         #expect(row.name == "Unnamed Group")
         #expect(row.id == group.readID())
@@ -329,8 +352,8 @@ struct ContactManagerRecipientGroupsTests {
         let group  = try Group(name: "Orphan")
         try group.addMember(member.identifier, atDepth: 0)
         group.encryptedID = nil
-        let manager = try manager(contacts: [member], groups: [group])
+        let store = try makeStore(contacts: [member], groups: [group])
 
-        #expect(self.recipients(manager, [group]).groups.isEmpty)
+        #expect(try self.recipients(store, [group]).groups.isEmpty)
     }
 }
