@@ -555,6 +555,12 @@ the configured depths. Requirement 7 states the general rule.
 - **The blob sizes** in requirement 4.
 - **What still leaks in one image:** hidden rows beyond the padding range stand out, and a duress depth can
   look thin next to the real one (register §I, accepted 2026-09-07).
+- **Requirement 5 sweep, a known case.** Today a contact hidden from an intermediate depth stays in a deeper
+  depth's member list, and the group form's capacity gate counts it while the header does not
+  (`Docs/Bugs/v2.1.0/Group-Form-Capacity-Counts-Members-Hidden-At-The-Depth.md`). The per-depth group row
+  removes that state only if a depth's row can never name a contact that depth cannot open. The sweep has to
+  say whether a contact hidden from depth 1 can still be named by depth 2's row.
+  `GroupHiddenMemberCapacityTests` builds the scenario.
 
 ---
 
