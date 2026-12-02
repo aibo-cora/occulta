@@ -34,9 +34,9 @@ struct ContactsEmptyStateDepthTests {
 
     /// The screen's empty-state decision: the same `listing(...).visible` the contacts tab's body reads.
     private func isEmptyList(_ contacts: [Contact.Profile], atDepth depth: Int) throws -> Bool {
-        let key = try Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
+        let filter = try #require(ContactListFilter(depth: depth))
 
-        return ContactListFilter.listing(contacts, atDepth: depth, matching: "", usingKey: key).visible.isEmpty
+        return filter.listing(contacts).visible.isEmpty
     }
 
     /// A contact only the real depth sees.

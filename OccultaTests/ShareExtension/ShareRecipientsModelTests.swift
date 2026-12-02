@@ -127,8 +127,7 @@ struct ShareRecipientsModelContactsTests {
             contactIdentifiers: contacts.map(\.identifier), groupIDs: [], atDepth: depth, matching: search
         )
 
-        let key      = try Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
-        let expected = ContactListFilter.listing(contacts, atDepth: depth, matching: search, usingKey: key).shown
+        let expected = try #require(ContactListFilter(depth: depth, search: search)).listing(contacts).shown
         #expect(recipients.contacts.map(\.identifier) == expected.map(\.contact.identifier))
     }
 
@@ -265,7 +264,7 @@ struct ShareRecipientsModelGroupsTests {
 
         let recipients = try self.recipients(store, fixture.groups, depth: depth, search: search)
 
-        let expected = ContactListFilter.sortedGroups(fixture.groups.filter { !$0.members(atDepth: depth).isEmpty }, matching: search)
+        let expected = try #require(ContactListFilter(depth: depth, search: search)).groups(fixture.groups.filter { !$0.members(atDepth: depth).isEmpty })
         #expect(recipients.groups.map(\.id) == expected.compactMap { $0.readID() })
         #expect(recipients.groups.map(\.name) == expected.map { $0.readName() ?? "Unnamed Group" })
     }

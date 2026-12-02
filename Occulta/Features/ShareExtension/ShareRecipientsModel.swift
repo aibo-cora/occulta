@@ -63,8 +63,8 @@ final class ShareRecipientsModel {
 
     /// Opens the contacts and groups with these identifiers under one local DB key, derived once, in a context
     /// made for this call so nothing it read earlier can be stale. No key, or a failed fetch, gives nothing to
-    /// choose, as `ContactListFilter.listing` does: without a key `isVisible` treats every classified contact as
-    /// hidden.
+    /// choose: without a key `isVisible` treats every classified contact as hidden, and every contact is classified
+    /// once it has been created.
     ///
     /// A group whose identifier will not open is left out, as it could not be chosen. One whose name will not open
     /// is shown as "Unnamed Group".
@@ -74,7 +74,7 @@ final class ShareRecipientsModel {
         let groupIDs = inputs.groupIDs
 
         guard
-            let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey(),
+            let filter = ContactListFilter(depth: inputs.depth, search: inputs.search),
             let contacts = try? context.fetch(FetchDescriptor<Contact.Profile>(
                 predicate: #Predicate { $0.deletionToken == nil && ids.contains($0.identifier) }
             )),
@@ -86,9 +86,10 @@ final class ShareRecipientsModel {
             return
         }
 
-        let listing = ContactListFilter.listing(contacts, atDepth: inputs.depth, matching: inputs.search, usingKey: key)
+        let key     = filter.key
+        let listing = filter.listing(contacts)
         // Once per contact: the status opens the key owner hash and, with no keys, the card field.
-        let statuses = ContactListFilter.reads(of: listing.shown.map(\.contact), key: key).mapValues(\.status)
+        let statuses = filter.reads(of: listing.shown.map(\.contact)).mapValues(\.status)
 
         let contactChoices = listing.shown.map { entry in
             ShareRecipients.ContactChoice(
@@ -102,16 +103,13 @@ final class ShareRecipientsModel {
 
         let reachable = Self.reachableMembers(of: groups, atDepth: inputs.depth, usingKey: key, in: context)
 
-        let groupChoices = groups
-            .filter { group in group.members(atDepth: inputs.depth, usingKey: key).contains { reachable.contains($0) } }
-            .map { (group: $0, name: $0.readName(using: key) ?? "") }
-            .filter { inputs.search.isEmpty || $0.name.localizedStandardContains(inputs.search) }
-            .sorted { $0.name < $1.name }
-            .compactMap { entry in
-                entry.group.readID(using: key).map {
-                    ShareRecipients.GroupChoice(id: $0, name: entry.name.isEmpty ? "Unnamed Group" : entry.name)
-                }
-            }
+        let offered = groups.filter { group in group.members(atDepth: inputs.depth, usingKey: key).contains { reachable.contains($0) } }
+
+        let groupChoices = filter.groups(offered).compactMap { group in
+            let name = group.readName(using: key) ?? ""
+
+            return group.readID(using: key).map { ShareRecipients.GroupChoice(id: $0, name: name.isEmpty ? "Unnamed Group" : name) }
+        }
 
         self.recipients = ShareRecipients(contacts: contactChoices, groups: groupChoices)
     }

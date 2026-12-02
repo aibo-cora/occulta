@@ -200,9 +200,7 @@ struct CardImportSheet: View {
 
         self.card = IntroductionCard.recognize(self.data)
 
-        let visible = ContactListFilter.sortedContacts(
-            ContactListFilter.visibleContacts(self.contacts, atDepth: self.security.currentDepth), matching: ""
-        )
+        let visible = ContactListFilter(depth: self.security.currentDepth)?.listing(self.contacts).shown.map(\.contact) ?? []
         // The same card again: open the contact it's already on, and change nothing (`CardRules.holds`).
         if let card = self.card, let holder = visible.first(where: { CardRules.holds($0.cardState, card: card) }) {
             self.loaded = true
