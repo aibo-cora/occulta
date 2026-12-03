@@ -822,3 +822,103 @@ signal predates this design (D-PQ9, §11 4.7) and belongs to the slot format.
 | D-PQ12 | **Release and tier number.** | Decided 2026-12-03: no new tier (§7.1). The release that ships this design is still the owner's to choose, but no app version is tied to it. |
 | D-PQ13 | **This phone going back to an older build after the migration pass.** | Decided 2026-12-03: covered by Bug 168's acceptance, for TestFlight and sideload users only. The older build can't read the larger record and starts it over, the loss Bug 168 already causes on any downgrade (§9, step 6). |
 | D-PQ14 | **Issuing ML-KEM halves to contacts still on an older build.** | Decided 2026-12-03: issue them (§7.1). It is one rule, and a contact goes to §3.1 as soon as it updates and reaches those keys. The cost is about 45 KB on at most about 5 messages per refill, until the contact updates; the record is a fixed size, so it costs no space. Holding back until a slot from them carries `kemCiphertext` was rejected: about one refill cycle slower, and a new per-contact flag. |
+
+---
+
+## 14. Implementation stages
+
+Seven stages, each one commit series on the feature branch, each ending with the full test suite green
+(`-scheme OccultaTests`, iPhone 17 Pro Simulator) and the owner's review before the next begins. Every stage boundary
+is safe to ship on its own: §3.3's per-slot rule means a build that lacks a later stage either issues no ML-KEM halves
+or writes no `kemCiphertext`, and every combination of stages on two phones still opens every message. Nothing is
+issued to contacts before stage 5.
+
+No test or measurement runs on a physical iPhone that holds real data. The device timing in stage 7 is the owner's to
+run, on a phone they name.
+
+### Stage 1 — Pure primitives (no behaviour change)
+
+- **The combiner** (§3.1): `Data` in, `SymmetricKey` out, with its info string. Beside `forwardSecretSessionKey` or in
+  `OccultaFormats`.
+- **The seed wrap's pure half** (§3.5): HKDF and AES-GCM over an ECDH output passed in as `Data`; refuses `R` equal to
+  the generator.
+- **The filler sampler** (§4.2): `Compress_11` and `Compress_5` over uniform values in [0, q), packed as FIPS 203's
+  `ByteEncode`, in `OccultaFormats`. Rejection sampling for uniform values mod q, no modulo bias.
+- **`RoutingKey.batchDigest` v2** (§4.1) under `occulta-pairing-batch-v2`, length-prefixed. v1 untouched.
+- **Wire fields, decode only:** `WirePrekey.kemPublicKey?` and `Recipient.kemCiphertext?`. Nothing writes them yet.
+  Existing encodings stay byte for byte (a batch or slot without the field).
+- **Tests** (§12, "Pure"): combiner vectors and sensitivity; wrap vectors and refusals; filler length, uniqueness and
+  the chi-square test against CryptoKit ciphertexts with the random-bytes positive control (iOS 26 Simulator);
+  digest v2 vectors, strip and swap; round-trips of both new fields; every existing interop vector unchanged; the
+  previous release's `Recipient` decoder reads a slot with the field. New vectors go in `InteropVectors.json`.
+- **Migration:** none; nothing stored changes.
+
+### Stage 2 — The record format and the migration pass (no wire change)
+
+- **`PrekeyRecordCodec` version 3** (§9): `OwnKey.kemSealedSeed?`, `InboundKey.kemPublicKey?`, capacity **80 KiB**
+  (D-PQ1), on every phone (D-PQ3). Reads version 2.
+- **The launch pass** (§9, step 3): rewrites every contact row at the new capacity, live, soft-deleted and empty, in
+  the launch migrations beside `migratePrekeyRecords`, before any version-3 write. Idempotent. Contact creation and
+  deletion write the new size (Bug 161's rule).
+- **`PrekeyBookkeeper`:** `accept` drops a batch whole if mixed, if a `kemPublicKey` isn't 1,568 bytes or fails
+  `MLKEMKeyCheck.isValidEncapsulationKey1024`, or if a last-resort key lacks a half in a batch with halves. A two-half
+  key counts once; consumption, eviction, the sweep and `startPairing` remove both halves.
+- **Tests:** §12's codec and bookkeeper items; the migration pass items (every row state, a second launch rewrites
+  nothing, a message sealed to an old key before the pass opens after it); every row the same size at every depth.
+- **No data loss:** version-2 records decode and are re-encoded with every key kept; a row the pass hasn't reached
+  (crash) is finished at the next launch; unreadable rows behave as today. Downgrade: D-PQ13.
+
+### Stage 3 — Generating ML-KEM halves, and performance timing
+
+- **`PrekeySecretsManager`** makes a batch's ML-KEM halves (§3.5): software `MLKEM1024` key from a 64-byte seed,
+  the wrap via one ECDH between the prekey's P-256 half and a fresh `R`, stored beside the P-256 blob. It derives the
+  public keys for a pending batch by unwrapping. Seed, expanded key and ECDH buffers are zeroed after use. Not yet
+  called from batch creation: nothing is issued.
+- **Tests:** generation and unwrap with `TestKeyManager`; unwrap fails with another prekey's half, another `R`,
+  `prekeyID` or tag; the rebuilt public key matches; Enclave-gated: the wrap with a real Enclave half, and no keychain
+  item after a full batch (with its positive control).
+- **Performance timing.** `PrekeyGenerationMeasurementTests` gains rows, each over 16 keys and several runs, median
+  and range, attached to the result:
+  - generating a batch's ML-KEM halves, seed wrap included, beside today's P-256 generation;
+  - deriving a pending batch's public keys (16 unwraps);
+  - opening: one unwrap plus one decapsulation;
+  - one encapsulation and one filler.
+  Run on the iPhone 17 Pro Simulator and record the numbers in §6, marked Simulator.
+
+### Stage 4 — The receive path
+
+- **§3.3's choice** in `deriveInboundKey` and the group open path: from the record and the slot's field, one
+  derivation, none for a wrong-length field. Unwrap and decapsulate through `PrekeySecretsManager`; the combiner;
+  `RoutingKey.bind` for pair-key pairings (§3.4); last-resort keys (§8); `K_inner` Bob → Carol for cards (§7.3).
+- **Consumption** removes both halves in the same record write; a slot that doesn't open consumes nothing.
+- **Tests:** §12's "Opening" items, every row of §3.3's table, stripped and added fields, the altered ciphertext, a
+  last-resort key opened repeatedly, the timing rows for opening re-run.
+- Safe alone: no one holds our halves yet, so only today's derivation is reached in the field.
+
+### Stage 5 — The send path and issuance
+
+- **Sealing** (§3.3 sender rule): a key with `kemPublicKey` is sealed with §3.1, never the old way; a sender without
+  a provider or static secrets skips such keys. **Every slot writes `kemCiphertext`,** real or filler, on every path:
+  forward-secret, long-term, card, group, older recipients.
+- **Issuance** (§7.1): batches carry halves when this phone has ML-KEM and the pairing holds exchange secrets, or the
+  batch is a card introduction; whatever the contact's build (D-PQ14); at the usual refill trigger (D-PQ8).
+- **The exchange's first batch** carries halves when both phones advertise it in the exchange, with digest v2 (§4.1).
+- **Tests:** §12's "App" items: slot sizes equal across every path (Bug 196's pin), the sender never omits the field,
+  transition, older contacts (every cell of §7.2 with the previous release's decoders and sealing), a contact who
+  downgrades and updates again, the pairing exchange, cards, the §1 adversary simulation with its positive control,
+  and the Enclave-gated two-phone conversations (`PrekeyConversationTests`) with real halves.
+
+### Stage 6 — The compose indicator
+
+- **`SecrecyIndicator`** gets §7.5's mark, label and sentences, from `ContactManager.nextSendSecrecy(for:)` making the
+  same choice as the send.
+- **Tests:** §12's "Indicator mark" and depth items.
+
+### Stage 7 — Device timing and the release gate
+
+- **The owner** runs `PrekeyGenerationMeasurementTests` on an iPhone 11 on iOS 26 that holds no real data, and the
+  numbers go in §6 beside the Simulator's. They decide whether batch generation leaves the main actor (§6, D4).
+- **The crypto review block** "PQ Forward-Secret Slot Path (v3)" (§11) is committed above the combiner.
+- **The full suite** runs locally on an Enclave host, with the Testing Gate's skips only
+  (`Docs/Audit/SECURITY_CHECKLIST.md`).
+- **Docs:** `bundle.md` describes the built mode; this document's status becomes "built"; the release is chosen.
