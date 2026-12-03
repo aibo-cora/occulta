@@ -12,7 +12,8 @@ wider hardening plan: the steps around it, a proposed staged rollout, and a prot
 document stays the owner of the cryptographic design, and that folder owns sequencing.
 
 **Passphrase rollout, 2026-10-19 — [`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md`](../../../Docs/v2.0.0/PASSPHRASE_ROLLOUT.md).
-Proposed, not decided.** It plans how the phrase ships, on top of the 2026-10-15 design discussion
+~~Proposed, not decided.~~ Decided, not built (2026-11-28; Bug 120 and the old store's retirement stay open there).**
+It plans how the phrase ships, on top of the 2026-10-15 design discussion
 below. It covers:
 - phrase entry and learning;
 - migration from the PIN and the local DB key;
@@ -20,7 +21,18 @@ below. It covers:
 - stages and effort.
 
 It proposed one change to §1, key slots, which was not adopted on 2026-10-19. It also touches §4's entry and
-recovery requirements and §5. Until decided, this document stands as written.
+recovery requirements and §5.
+
+**Decided 2026-10-29 by the owner: independent spaces.** The 2026-10-15 storage design in §2 (header slots with
+a canary, the chain, the shared key, origin lists) is not adopted. A space is a key plus whatever rows decrypt
+under it, with no pointers between spaces, no canary and no common pool. The decision and the ones that follow
+from it (no typo checksum, no probation week, lock-off for everyone, Erase All Data scoped to the current space,
+the vault's own key, the Enclave not in every guess, Bug 120 as a stated limit) are in
+[`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md`](../../../Docs/v2.0.0/PASSPHRASE_ROLLOUT.md) §1.5 and
+`Docs/General/decisions.md`, 2026-10-29. Where this document still describes depths, canaries, header slots or
+the per-guess Enclave requirement, those parts are superseded and each carries a note. The rest stands as
+written. *2026-11-24:* §2.1 states the storage design as decided; §2.2 keeps the history. *2026-11-28: the phrase
+is opt-in (rollout §3.1, §3.2), and an install made before 2.1.0 stays on today's store until it opts in.*
 
 **Sequencing precondition met, confirmed 2026-09-11 — see `bugs.md` Bug 119.** Removal Stages 0-4
 shipped 2026-09-10; `Manager.LayerStore`, the staged-key protocol, and `RotationRegistry` are
@@ -52,7 +64,9 @@ decision — findability and confirmation only; §2 remains unresolved.
 per install (§1), a storage design for §2 (one key per row, a key chain between depths, a shared key),
 and a key lifetime (§4). Its main finding is that §2's write-frequency requirement can't be met with
 per-depth keys once the adversary holds a surrendered phrase and more than one image (§2, "Finding,
-2026-10-15"). That is open, needs a decision. Each part sits in its section under that date.
+2026-10-15"). That is open, needs a decision. Each part sits in its section under that date. *Each part has since
+been decided or superseded (2026-10-29 to 2026-11-24, §2.1 and the notes in each section). The finding stays open as
+`bugs.md` Bug 120.*
 
 **What this is.** A redesign of how Secure Mode's per-depth PIN gates content, replacing the numeric
 PIN (today: pure UI-routing, contributes zero entropy to any encryption key) with a 6–7 word diceware
@@ -103,7 +117,7 @@ extract from the device, full stop). Losing either half is enough to prevent der
 needs *both* the physical device (or its SE, which cannot leave it) *and* the phrase.
 
 **Found 2026-10-21 (`Docs/Features/Secure Mode/bugs.md` Bug 171): the SE half above is not device-binding.
-Fixed for the keys that exist today in 2.0.0 (Stages 1 to 7). For the layer keys here it is open, needs a decision (D2).** `ECDH(SE_priv, G)` is `d·G`, which is the Enclave key's public point Q, so
+Fixed for the keys that exist today in 2.0.0 (Stages 1 to 7). For the layer keys here it was open (D2); decided 2026-10-29: they take the `ECDH(d, P)` term.** `ECDH(SE_priv, G)` is `d·G`, which is the Enclave key's public point Q, so
 the half is the X9.63 KDF of x(Q). Anyone with Q computes it off the device, with no Enclave call and no
 biometric. Tested on the Simulator for the keys the app derives this way today, and on an iPhone 15 Pro
 for a key with the vault's biometric-or-passcode access control: Q came back with no authentication,
@@ -118,10 +132,18 @@ an attacker who's captured `seComponent_D` (trivial under AFU, as always) brute-
 *cheap* comparison instead of against Argon2id's deliberately expensive one. Authentication instead
 works the way LUKS/VeraCrypt volumes do: derive `layerKey_D` and attempt to open a small known-format
 canary (or the depth's own header record); success means the phrase was right, failure means it wasn't.
+**Superseded 2026-10-29: there is no canary and no header.** Any generated phrase derives a key. A phrase that
+decrypts nothing opens a new, empty space, and a typo can't be told from one. The phrase is not checked
+(decided: no checksum, no retype).
 This also removes the current design's dependency on lockout/rate-limiting *for security* — with ~78–90
 bits of entropy behind a slow KDF, offline brute force is infeasible even with unlimited attempts and no
 rate limit at all. (Lockout can still exist for UX/anti-shoulder-surfing reasons; it stops being the
 thing actually holding the line.)
+
+**Dropped 2026-10-29 by the owner (D2 of Bug 171): the per-guess requirement below no longer stands.** The Enclave
+doesn't take part in every guess, and the construction below doesn't achieve it. The `ECDH(d, P)` device-binding
+term stays, one Enclave call per unlock. Strength rests on 7 words through PBKDF2 (§4), sized to hold with the
+Enclave broken. The text is kept as the record.
 
 **Requirement, added 2026-09-29 (threat review): the SE must take part in every guess, not once.** As
 written above, `seComponent_D = ECDH(SE_priv, G)` is a constant. Under AFU the attacker calls the SE once,
@@ -142,13 +164,13 @@ unless the SEP itself is broken. At 90 bits this is margin rather than the thing
 is exactly the margin that matters if the SEP does fall, and it costs one SE call per unlock. (`s_D` outside
 the P-256 scalar range fails `rawRepresentation:`; probability ~2⁻³², handle by re-deriving with a counter.)
 
-**This fix does not do what it says. Open, needs a decision (Bug 171, 2026-10-21; D2 below).** With `Q_D = s_D·G`,
+**This fix does not do what it says. ~~Open, needs a decision~~ Decided 2026-10-29: the requirement is dropped (Bug 171, 2026-10-21; D2 below).** With `Q_D = s_D·G`,
 `ECDH(SE_priv, Q_D) = s_D·d·G = s_D·Q`. An attacker holding the guess `s_D` and the public Q computes that
 in software, so the Enclave takes no part in a guess. Tested on the Simulator: Enclave `ECDH(d, s·G)` equals
 software `ECDH(s, Q)`. The requirement stands; this construction doesn't meet it. A peer point whose
 discrete log the guess doesn't reveal would (Bug 171, "Fix").
 
-**What Bug 171's fix changes for this design, and what it recommends. Recommended; open, needs a decision (D2, not decided).**
+**What Bug 171's fix changes for this design, and what it recommends. Recommended 2026-10-21; decided 2026-10-29 (D2).**
 - The ECDH term that exists today is now `ECDH(SE_priv, P)` with P a compiled-in point nobody knows the discrete log of
   (`Manager.Key.enclaveBoundKey(_:)`), so the "device-binding" half is real: the key needs this phone's Enclave, once per
   derivation, plus a Keychain secret per access tier and, on iOS 26+, an Enclave ML-KEM secret. The layer keys can take that
@@ -157,13 +179,17 @@ discrete log the guess doesn't reveal would (Bug 171, "Fix").
   with a phrase-independent peer holds the constant and can guess phrases offline against it. The per-guess requirement
   needs a peer that depends on the phrase and whose discrete log the guess doesn't reveal, which is a hash-to-curve or
   similar construction the app would have to design and nobody independent has reviewed (Bug 171, option 4).
+- **Decided 2026-10-29: the recommendation below is taken.** The requirement is out of this section and out of
+  step 2 of `HARDENING_STEPS.md`.
 - **Recommendation: drop the per-guess requirement and keep the `ECDH(d, P)` device-binding term.** The spec already sizes 7
   words with PBKDF2 to hold with the Secure Enclave broken (§4), so the ~90 bits and the KDF are the line, and the Enclave
   term is margin on top of them, as step 2 of `HARDENING_STEPS.md` already says. The alternative is a bespoke construction
   with no review. If the recommendation is taken, the requirement comes out of this section and out of step 2; until the user
   decides, both stay as written with this note beside them.
 
-**Proposed 2026-10-15: one salt and one Enclave key per install, not one of each per depth.** Not decided.
+**Proposed 2026-10-15: one salt and one Enclave key per install, not one of each per depth.** ~~Not decided.~~
+**Decided 2026-11-02: it follows from independent spaces** (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §1.5): a salt or
+an Enclave key per space would be a per-space record, which §1.5 rules out.
 At unlock the app doesn't know which depth a phrase belongs to, and must not learn how many depths exist.
 With a salt per depth it would run the KDF once per slot: 32 runs, about 30 s at §4's ~1 s per run on an
 iPhone 11. With an Enclave key per depth it would also call the Enclave once per key. A per-depth Enclave
@@ -178,7 +204,9 @@ layerKey_D = HKDF-SHA256(IKM: s ‖ ECDH(SE_priv, Q), …) — one Enclave key p
 ```
 
 Each attempt is one PBKDF2 run and one Enclave call, then a trial open of the 32 header slots (§2,
-2026-10-15), which is cheap. *The Enclave call buys nothing per guess as written: open, needs a decision (Bug 171, D2); with the fix it is one real call per unlock.* The cost: each guess is tested against every depth at once, about 5 bits off
+2026-10-15), which is cheap. *(Superseded 2026-10-29: no header slots. The KDF input is the phrase's word
+indices, not text. Unlock derives one key and trial-decrypts the contact and group records whole, so the
+"5 bits off 90" cost below, which came from testing each guess against 32 slots, does not arise.)* *The Enclave call buys nothing per guess as written, which D2 accepted on 2026-10-29 (Bug 171); with the fix it is one real call per unlock.* The cost: each guess is tested against every depth at once, about 5 bits off
 90 at 32 slots. The salt only has to be unique per install, which is what defeats precomputation.
 
 **Proposed 2026-10-19: key slots** (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §1.1). **Not adopted, decided
@@ -192,11 +220,194 @@ Each attempt is one PBKDF2 run and one Enclave call, then a trial open of the 32
 
 **Decided 2026-10-19: installs with no lock** use the same derivation, with an empty phrase for depth 0, so
 every install has the same storage. Turning a lock on reseals depth 0 under the new phrase
-(`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §1.4).
+(`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §1.4). *2026-11-28 (opt-in):* this holds for an install made on 2.1.0. An install
+made before it with no lock stays on today's store until the lock is turned on, which migrates it to a phrase.
 
 ---
 
-## 2. The open structural question: what does `layerKey_D` actually protect?
+## 2. What `layerKey_D` protects: independent spaces
+
+**Decided 2026-10-29 to 2026-11-24 by the owner. Not built.** §2.1 is the design. §2.2 is the history, kept as
+written, which other documents cite by its parts ("requirement 6", "Finding, 2026-10-15", "Why prekeys stay in the
+Enclave"). Where they differ, §2.1 holds. The reasoning for each rule is in
+[`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md`](../../../Docs/v2.0.0/PASSPHRASE_ROLLOUT.md) ("rollout" below), at the item cited,
+and in `decisions.md` under the date.
+
+### 2.1 The design
+
+**Spaces** (rollout §1.5; 2026-10-29).
+- *Who is in the store (2026-11-28, opt-in, rollout §3.1):* an install made on 2.1.0, from its first launch; an
+  install made before it, only once it opts in (Migrate Now, or turning the lock on), every layer's phrase in one
+  sitting (Rule 2, with 8a and its "drop that layer" choice). Until then it keeps today's store, PIN layers and
+  Settings, as today, and after it the old store stays until the first cold-launch unlock that opens a space with
+  content (rollout §1.2).
+- A space is a key plus the rows that open under it. The key is `layerKey` as §1 derives it from a phrase, with one
+  salt and one Enclave key per install. A per-space salt or key would be a per-space record.
+- There are no depth numbers, no shared key, no pointers between spaces, no common pool, no canary or header, and no
+  record that only spaces have. A per-space record is countable once its format is known, and the format is public.
+- Any generated phrase opens a space. One that opens nothing is a new, empty space, and a mistyped phrase can't be
+  told from one: no checksum and no retype. An install with no lock uses an empty phrase (rollout §1.4).
+- Phrases are generated, never chosen, 7 words in every space (§3). The KDF's input is the word indices.
+- One identity key per install, in the keychain (rollout decision 15).
+- No action removes a space. Erase All Data erases the current space and leaves the install-wide keys (rollout §5).
+- A decoy goes stale unless it is used. Nothing copies one space's changes into another.
+
+**The store** (rollout §8, 21, 23; 2026-11-01, 2026-11-02, 2026-11-15).
+- One plain SQLite file, through the `sqlite3` C API. No SwiftData after the migration.
+- Every table is `WITHOUT ROWID`, keyed by a random 16-byte ID, with the sealed record as its only other column. No
+  plaintext column, type, date, order or space tag.
+
+| Table | Holds | Sealed under | Row | Noise rows |
+|---|---|---|---|---|
+| Small records | Contacts, photos, groups, backup keys, custody shards, the shard and restore queue records, the backup-export record, each space's manifest row, text overflow rows. The type is inside the seal | The space key | One fixed size (below) | Drawn per install, uniformly from 50–1,000, never stored |
+| Vault entries | A wrapped entry key and the content, two seals per row | The vault's key, derived from the space key (rollout §6) | 4 KB; a note's text past about 3.5 KB in overflow rows | Drawn per install, uniformly from 10–200 |
+| Install-wide state | What isn't any space's | The device-only key | — | — |
+
+- Noise rows are written in the migration's one sitting, at a fresh install's first launch, and with a space that
+  migrates later. Never after that: deleted rows grow the unopened set with use (rollout §8, 21, 25).
+- The migration writes every space's rows and the noise in one shuffled order, then rebuilds the file once (rollout
+  §8, 23).
+
+**The row size** (rollout §8, 29; 2026-11-15, 2026-11-24).
+- One size for every small record, fixed in code and the same on every install, never taken from the data. A size
+  per install would show in one image the largest record any space ever held.
+- Set bottom-up. Every field that can grow has a limit. The row is the largest record any type can reach, counting
+  only fields that can coexist, encoded and sealed, rounded up to 4 KB, plus one 4 KB page reserved inside the
+  record for later fields. A test builds every type's maximal record. Likely 48–64 KB, set at stage 3 or 4.
+- No per-field padding inside a record: the record is padded to the row as a whole, inside the seal.
+- A record never grows its row. One past the size is refused, never trimmed.
+- Text past the record's budget goes to overflow rows of the same size, listed by ID in the record, so every existing
+  contact fits.
+- Growth beyond the reserve comes only with a release. Every row, noise included, is extended with random bytes
+  outside its seal, which needs no key. An open tries the old sealed length, then the new one.
+- A photo is re-encoded at import to about 360 px with its metadata stripped, its quality lowered until it fits about
+  24 KB, and the original isn't kept (rollout §1.5).
+
+**Writes** (rollout §8, 22, 23, 26, 28).
+- An addition appends a row. An edit rewrites its row in place, under the same ID, in one transaction. A deletion
+  overwrites the row with random bytes and keeps it. So a deleted row, another space's row and a noise row look the
+  same, and the deletion marker is inside the seal.
+- `secure_delete` is on, with a checkpoint after every shred. The store closes when the app goes to the background,
+  with persistent WAL off, so SQLite deletes the `-wal`. Tests check that old ciphertext is in neither the file nor
+  the `-wal`, and that the `-wal` is gone.
+- A row's pages follow its random ID, and the header matches a freshly built file's. If the stage 0 test shows that
+  writes break this, the store is rebuilt with `VACUUM INTO` a new file and an atomic replace when it closes after a
+  session that added a row, or after any write if rewrites move pages.
+- Every write to a space rewrites that space's manifest row in the same transaction.
+
+**Binding and integrity** (rollout §1.6, §8, 28).
+- Each seal's AAD is the table's label, the row's 16-byte ID and a one-byte field tag, fixed width on every row
+  (decided 2026-11-27); a vault entry's two seals take two tags, every other row one constant tag. The label is a
+  constant per table and is never stored. The layout is pinned by a test vector. The store layer seals and
+  opens only through calls that take the table and the row ID. This is requirement 6 of §2.2, applied to whole records.
+- The manifest row holds a hash over the sorted (row ID, hash of sealed bytes) of every row that opens under the space
+  key. Unlock recomputes it. A row rolled back, or one the manifest doesn't list, is not used, and unlock says some
+  data was restored from an older copy. A whole space rolled back, manifest included, is not caught.
+
+**Unlock** (rollout §1.5, §8, 27).
+- One PBKDF2 run, about 1 s on an iPhone 11 by its count, and the `ECDH(d, P)` term (§1).
+- Then a trial open of every small record. A photo's plaintext is dropped once its type is read. Vault rows are
+  opened when the vault is. No row carries a key header.
+- After PBKDF2, at most 0.5 s at 1,000 contacts and 2 s at 5,000 on an iPhone 11. Over that, lazy decoding first,
+  then a 16-byte locator tag per row before stage 4, overwritten when its row is shredded. The PBKDF2 target is never
+  lowered.
+- The key and every decrypted record are held in memory only. They are dropped when the app goes to the background,
+  locks itself or changes space, not on device lock. A 5-minute grace keeps only a copy of the key wrapped by a
+  per-session Enclave key, timed on `ContinuousClock`.
+
+**Contacts and references** (rollout §8, 20, 29, 30).
+- Each contact is one record, in the space it was created in, with its pairing and its prekeys as Enclave blobs (D9).
+  No space gets a copy.
+- A contact is referenced by a random 16-byte ID, only inside rows sealed under the same space key. The address-book
+  ID is used once at import and never stored. With no references between spaces, a row a space opens never names one
+  it can't (requirement 5; the model sweep for it is stage 2's remaining work).
+- Each pairing has a routing key in the contact's record, so one person paired in two spaces matches only the
+  space whose pairing sealed a file (`bugs.md` Bug 196).
+- A retired key drops its ML-KEM material at retirement. A contact keeps the public key and dates of its two latest
+  retired keys only.
+- A draft is a small record in its space (decided 2026-11-27, rollout §1.6). Its attachments are staged under a key
+  derived from the space key and deleted when the store closes; each launch empties `Drafts/` and the staging folder,
+  so no draft leaves a file outside the store at rest.
+
+**Message keys.** The 2026-10-04 requirement in §2.2 stands: message keys must not route around the space key. Its
+open items were decided 2026-11-28, as listed there.
+
+**What it protects, and what it doesn't.**
+- *In one image, with no phrase:* every row has one size, no space tag shows and no per-type count shows. A hidden
+  space of H records right after migration is unprovable on (951 − H) / 951 of installs (rollout §8, 21). More than
+  1,000 unopened rows right after migration proves one. A decoy can look thin next to the real space (register §I).
+- *Across images:* rows a surrendered space can't open change between images, which shows that another space is in
+  use. A rekey or lock-on shows a space's size. Recorded as a stated limit, a duress space protects against one
+  image and not a series; `bugs.md` Bug 120 keeps it open, needs a decision, and so does the register.
+- *Stale pages outside the file,* in APFS free blocks and flash, stay readable with a raw image, the file's key and the
+  phrase. A stated limit (rollout §8, 26).
+- *Stated limits, decided 2026-11-27:* images taken before the migration, and older keychain images with the legacy
+  prekey tags (rollout §4, Bug 170); the old store while it waits for every layer to migrate, which opens with the
+  passcode as all data does today (rollout §1.2; *2026-11-28:* on every install it then waits for the first
+  cold-launch unlock that opens a space with content, 4b); every pairing made before 2.0.1, which keeps the identity
+  fingerprint until re-paired in person and shows the same re-pair note in every space (rollout §8, 30); on a classical
+  one, a `.longTermNoPQ` file also opens with the passcode and no phrase (§2.2, decided 2026-11-28); and the
+  transport's own records of who sent what (§2.2). The user guidance (rollout step 16) states each.
+- *Stated limits from the opt-in, decided 2026-11-28:* the lock screen, and the files once it has, show whether an
+  install opted in, not how many spaces it holds (rollout §3.2); until an install opts in, it keeps today's store, whose
+  PIN layers are as exposed to an examiner with code execution on the phone as today's device-bound keys are (Bug 119;
+  rollout summary).
+- *Open, needs a decision:* the across-images limit above (Bug 120); when today's store is retired for installs that
+  never opt in (rollout summary).
+
+**Waiting on a measurement, the outcome decided:** the unlock cost, on a spare iPhone 11 (rollout decision 6); the
+write-order test, and the row size's number, both on the Simulator.
+
+**§2.2's requirements under spaces:**
+
+| # | 2026-10-15 | Now |
+|---|---|---|
+| 1 | Nothing inside a depth names an absolute depth | Holds: the stamps are dropped, and the key that opens a row is its space |
+| 2 | Unopenable rows explained as deletions and padding | Replaced: a deletion shreds its row into noise; noise rows from the migration |
+| 3 | Each contact is one sealed blob | Holds |
+| 4 | A few fixed sizes | One size, fixed in code |
+| 5 | No row a depth opens refers to one it can't | Holds by construction; the model sweep remains (stage 2) |
+| 6 | Every seal bound to its row | Holds, for whole records (rollout §1.6) |
+| 7 | Nothing per depth changes with the depth count | Holds: no container per space; a manifest row changes only with its own space's writes |
+
+### 2.2 Design history
+
+Kept as written from 2026-09-10 to 2026-11-02, with the notes added as decisions were made. §2.1 supersedes it.
+
+**Closed 2026-10-29 by the owner: independent spaces** (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §1.5;
+`decisions.md`, 2026-10-29). The sections below are the design history. What the decision keeps and drops from
+the 2026-10-15 proposal:
+
+- **Kept:** each contact is one sealed record, text-only, padded to a few fixed sizes (requirements 3 and 4;
+  *2026-11-02: one size*);
+  every sealed record is bound to its row with an AAD built from the row's `id` (requirement 6, Bug 123);
+  nothing inside a space names an absolute depth (requirement 1); a row a space can open never refers to one it
+  can't (requirement 5, which independent spaces satisfy by having no cross-references); nothing per space
+  changes together with the space count (requirement 7).
+- **Dropped:** the 32 header slots and the canary, the chain between depths, the shared key, the origin lists,
+  and the idea that a real depth can classify contacts into a decoy without its phrase. A decoy goes stale
+  unless it is used.
+- **Changed:** deletion crypto-shreds a row into noise. A deleted row, another space's row and a noise row look
+  alike, which replaces requirement 2's "orphan in place". The deletion marker moves inside the sealed record,
+  since `Contact.Profile.deletionToken` is a plain optional field today that queries read without a key.
+- **Added:** photos in their own table, referenced only by row IDs inside the sealed contact record, ~~with noise
+  rows in the same size buckets~~ *(2026-11-02: one size, about 24 KB, and no noise rows; the leak that leaves is
+  open, `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §1.5; closed 2026-11-15: photos are ordinary records in the one
+  small-records table, whose noise covers them, §2.1)*. Vault entries keep their wrapped entry key as the cheap check. Unlock decrypts
+  contact and group records whole (a few KB each; an estimate to be measured on a device), with a 16-byte
+  locator tag per row as the fallback.
+- **The finding of 2026-10-15 stands, and is now a stated limit** (Bug 120): a duress space protects against
+  one image, not a series. Noise rows don't close it.
+- ~~**Open, needs a decision (2026-10-30):** how many noise rows there are and when they are written, and a table
+  that only grows, since no space can remove a shredded row~~ (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §8, 21 and 22).
+  **Decided 2026-11-01:** an edit rewrites the row in place, so the table grows only with rows added (§8, 22).
+  **Decided 2026-11-01 for the contact table:** a per-install count drawn uniformly from 50–1,000, never stored,
+  written at migration, at a fresh install's first launch and with a late migration batch (§8, 21).
+- ~~**Open, needs a decision (2026-10-31):**~~ SwiftData's `Z_OPT` marks a row shredded in place, and its persistent
+  history logs every write with a time, so "look alike" doesn't hold in a SwiftData table (`bugs.md` Bug 190;
+  `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §8, 23). **Decided 2026-11-01:** the new store file is plain SQLite. Every
+  table sealed under a space key is `WITHOUT ROWID`, keyed by a random 16-byte ID, with the sealed record as its
+  only other column (`decisions.md`, 2026-11-01).
 
 This is the part that isn't settled, and it's the crux of whether this proposal is simpler than what
 it replaces or just differently shaped.
@@ -341,7 +552,7 @@ section hides.
     mixes it into every slot's key, and the routing key lives only in the contact's sealed record, so these modes need
     it too; a pair-key pairing's long-term key also comes from a pair-key ECDH in the Enclave, not the identity key. A
     pairing that doesn't hold a routing key, because it was made before 2.0.1 or with a peer on an older build, is still in
-    the gap until it is re-made by exchanging keys again in person (there is no in-band swap).
+    the gap until it is re-made by exchanging keys again in person (there is no in-band swap). Rollout §8, item 30.
 
 *Why prekeys stay in the Enclave.* Moving them into the contact's record would hide them behind the
 phrase but break forward secrecy. Consider an image taken before a prekey is used, with the phrase obtained
@@ -365,7 +576,8 @@ use an old copy, and it leaves no keychain items for items 2 and 3 below to hide
    open that message. Until both halves arrive, the pair stays in the old mode. Sending in the new mode
    needs the peer's version to support it, through the existing `maxBundleVersion` negotiation.
 2. **Prekey tags are random and name no contact.** *(Superseded by D9 above: new prekeys have no keychain
-   item, and legacy ones retire within 30 days.)* The map from prekey ID to tag lives in the contact's
+   item, and legacy ones retire within 30 days. *2026-11-15:* stage 4 deletes every legacy keychain prekey once its
+   blob verifies, `bugs.md` Bug 170.)* The map from prekey ID to tag lives in the contact's
    record. Existing prekeys are retagged in place. Whether `SecItemUpdate` can change the tag of an
    Enclave key on a device needs checking first. `KeychainMigrationSETests` shows the Simulator can't be
    trusted for that kind of update. Deleting and regenerating instead strands messages already sent to
@@ -416,15 +628,24 @@ use an old copy, and it leaves no keychain items for items 2 and 3 below to hide
      such as files on a seized contact's phone, moved through Files, or forwarded. Where the transport's
      records exist, they already show who sent what.
 
-*Open, not decided. None of these is accepted:*
-- Messages from senders on old versions, in the classical-only modes, open with the passcode until both
-  sides support item 1.
+~~*Open, not decided. None of these is accepted:*~~ *Each decided 2026-11-28 by the owner (`decisions.md`,
+2026-11-27, "remaining questions"):*
+- Messages from senders on old versions, in the classical-only modes, open with the passcode until ~~both
+  sides support item 1~~ *the pairing is re-made in person.* **A stated limit, with rollout §8, item 30.** Item 1
+  shipped in 2.0.1 as the routing key, with no in-band swap, so this is every classical pairing made before 2.0.1.
+  Under D9 `.forwardSecretNoPQ` needs the phrase (its prekey blob is in the sealed record); what remains is
+  `.longTermNoPQ`, which needs only the identity key and the sender's public key: first messages after a pairing,
+  identity challenges, and contacts on builds older than last-resort keys. Item 30's re-pair note covers it.
 - The transport's own records (who sent which file to whom, and when) show that a relationship exists. An
   ongoing two-way exchange with a contact the surrendered depth doesn't show can't pass as a deleted
-  contact. That is outside the app.
-- Across repeated images, prekeys the surrendered depth can't account for disappear and appear. A new
-  batch for a hidden contact shows up as about 15 new keys.
-- In one image, hidden contacts beyond what the random padding covers make the total stand out.
+  contact. That is outside the app. **A stated limit:** the user guidance (rollout step 16) says the app can't hide
+  them, and what to look for in a transport.
+- ~~Across repeated images, prekeys the surrendered depth can't account for disappear and appear. A new
+  batch for a hidden contact shows up as about 15 new keys.~~ *Superseded by D9:* no prekey has a keychain item,
+  so a new batch rewrites only its contact's row, Bug 120's limit (open).
+- ~~In one image, hidden contacts beyond what the random padding covers make the total stand out.~~ *Superseded by
+  D9:* after stage 4 every prekey is inside a fixed-size row, so nothing is left to count; older keychain images
+  with the legacy prekeys are a stated limit (rollout §4, Bug 170).
 
 **Proposed 2026-10-15: storage for per-depth keys.** Not decided. Open questions are at the end. It covers
 one image. Repeated images are the finding above.
@@ -433,7 +654,7 @@ one image. Repeated images are the finding above.
 
 | Key | How many | Where it lives | What it seals |
 |---|---|---|---|
-| Enclave key | 1 per install | Keychain | Nothing directly. It is meant to be part of every phrase guess (§1, 2026-10-15); as designed it isn't: open, needs a decision (Bug 171) |
+| Enclave key | 1 per install | Keychain | Nothing directly. It is meant to be part of every phrase guess (§1, 2026-10-15); as designed it isn't: ~~open, needs a decision~~ *decided 2026-10-29: the requirement is dropped (D2)* (Bug 171) |
 | Depth key, `layerKey_D` | 1 per configured depth | Derived from that depth's phrase and the Enclave key. The depth above also keeps a copy, sealed under its own key | Contacts visible down to that depth; that depth's vault entries |
 | Shared key | 1 per install | A copy in every depth's header | Unclassified contacts, and contacts created at a duress depth (shown according to the origin lists below) |
 
@@ -545,16 +766,19 @@ the configured depths. Requirement 7 states the general rule.
    checked against this rule. In particular, headers are written only when a depth is created, and
    per-depth state that changes in use lives in rows in the general pool.
 
-*Open, needs a decision.*
-- **Creating a depth shows across images.** The new depth's header slot changes from filler to a real
+*Open, needs a decision.* *(2026-11-02: each item below is gone, decided, or a stated limit in §2.1.)*
+- ~~**Creating a depth shows across images.**~~ *Gone under independent spaces (2026-11-02): a new space writes no
+  header, and its first row looks like any other addition.* The new depth's header slot changes from filler to a real
   header, and its parent's slot gains the new key. Comparing images taken either side of that shows that a
   depth was created between them, though not how many exist. A slot prepared in advance would need its
   phrase in advance, and phrases are generated when the depth is set up.
-- **The padding range.** It sets exactly how many hidden contacts can pass in one image. A wide range costs
+- ~~**The padding range.**~~ *Decided 2026-11-01: 50–1,000 per install, uniform (rollout §8, 21).* It sets exactly how many hidden contacts can pass in one image. A wide range costs
   storage; a narrow one covers only a few.
-- **The blob sizes** in requirement 4.
-- **What still leaks in one image:** hidden rows beyond the padding range stand out, and a duress depth can
-  look thin next to the real one (register §I, accepted 2026-09-07).
+- ~~**The blob sizes** in requirement 4.~~ *Decided 2026-11-02 under independent spaces: one size, about 8 KB, for
+  every small record, in one table (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §8, 21). Changed 2026-11-15 and 2026-11-24:
+  the size is set bottom-up from field limits, likely 48–64 KB (§2.1, "The row size").*
+- **What still leaks in one image:** *(2026-11-02: item 21's cap, and register §I)* hidden rows beyond the padding range stand out, and a duress depth can
+  look thin next to the real one (register §I, accepted 2026-09-07). *(Both are stated in §2.1, "What it protects".)*
 
 ---
 
@@ -607,7 +831,10 @@ that scale, and PBKDF2 is not memory-hard. So the choice is **7 words + PBKDF2**
 only. The SE-per-guess requirement in §1 would keep both rows off-device entirely; the table is the
 fallback if the SEP is broken.
 
-**Proposed 2026-10-15: 7 words with PBKDF2, through CommonCrypto's `CCKeyDerivationPBKDF`.** Not decided.
+**Proposed 2026-10-15: 7 words with PBKDF2, through CommonCrypto's `CCKeyDerivationPBKDF`.** ~~Not decided.~~
+**Decided 2026-11-02 by the owner** (`decisions.md`, 2026-11-02): PBKDF2-HMAC-SHA256 over the word indices, not
+Argon2id, with the iteration count tuned to about 1 s on an iPhone 11 by the measuring app (rollout §8, 6).
+`CLAUDE.md`'s "CryptoKit and Security.framework" line changes when the import lands.
 CommonCrypto is a system library, so this adds no dependency. It would be the app's first CommonCrypto
 import, so `CLAUDE.md`'s "CryptoKit and Security.framework" line would change with it. The iteration count
 is measured on an iPhone 11, not taken from the constant above.
@@ -620,7 +847,10 @@ decrypt. The derived `layerKey_D` needs to be cached in memory for a session, th
 flagged in this conversation: a live memory-inspection-capable AFU exploit could still catch a cached
 key mid-session, same as it could today.
 
-**Proposed 2026-10-15: hold the layer key while the device stays unlocked.** Not decided. Two plans meet
+**Proposed 2026-10-15: hold the layer key while the device stays unlocked.** ~~Not decided.~~ *Superseded
+2026-11-01 and 2026-11-02 (rollout §8, 27): the key is dropped when the app goes to the background, since a
+suspended app can't see a device lock, and a 5-minute grace keeps only an Enclave-wrapped copy in memory, never on
+disk, consistent with the Face ID re-entry ruled out below.* Two plans meet
 here. `Docs/v2.0.0` step 13 drops keys when the app goes to the background, and rollout rule 3 puts the
 phrase in front of everyone who uses an app lock. Together that is seven words at every return to the app,
 for people who only wanted a lock. Many will turn the lock off, and the people still using one become the
@@ -650,6 +880,9 @@ clear user-facing warning copy. A forgotten depth-2 phrase does not need to enda
 
 ## 5. Sequencing
 
+**2026-10-29:** the passphrase work ships in 2.1.0, the release after 2.0.0, with all data slices in one reseal
+and no probation week (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §7.1; `decisions.md`, 2026-10-29).
+
 Not started. Depends on the current removal-stages plan (`plan.md`) landing first — building this on
 top of the still-present blob/rotation machinery would mean maintaining two parallel key-hierarchy
 concepts at once. Once removal lands, the next real design work is §2: settle whether/how per-row
@@ -659,18 +892,21 @@ or a rebuild of the same scale as what's being removed.
 **Proposed staged rollout, 2026-09-30 — `Docs/v2.0.0/ROLLOUT_PLAN.md`. Not decided.** If adopted, it
 replaces the single migration assumed above. The migration splits by data: the vault first, then
 contacts, then the remaining depth-stamped records. It never splits by requirement: each slice gets §1,
-§1's Enclave-per-guess requirement (open, needs a decision, Bug 171), §2's every-depth sealing, its
+§1's Enclave-per-guess requirement (~~open, needs a decision~~ *dropped 2026-10-29, D2*; Bug 171), §2's every-depth sealing, its
 write-frequency requirement, and the row and field AAD, all at once. Every depth on a device migrates in one step. The phrase replaces the
 PIN for every lock user, not only for users with duress depths. §2 remains the blocker. Design it for
-vault and contacts together, even though the vault would ship first.
+vault and contacts together, even though the vault would ship first. *2026-10-29: the slices ship together, in one
+reseal (rollout §7.1). 2026-11-28: the phrase is opt-in, so it replaces the PIN only for an install that opts in, and
+every layer of that install migrates in one sitting (rollout §3.1).*
 
 **2026-10-15:** §2 has a proposed storage design, not decided: one key per row, a chain between depths,
 and a shared key in place of "every-depth sealing". The write-frequency requirement leaves the list above:
 it can't be met against a surrendered phrase and is open, needs a decision (§2, finding of that date).
 
-**Passphrase rollout, 2026-10-19 — `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md`. Proposed, not decided.** It
-plans a release built on the 2026-10-15 design and covers:
+**Passphrase rollout, 2026-10-19 — `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md`. ~~Proposed, not decided.~~ Decided, not
+built (2026-11-28).** It plans a release built on the 2026-10-15 design and covers:
 - phrase entry and learning;
 - migration from the PIN;
-- Rule 4's way back, through the old store file (Bug 168's new-store proposal);
+- Rule 4's way back, through the old store file (Bug 168's new-store proposal) *(2026-10-29: no way back; the new
+  store file stays, and since 2026-11-28 the old store lasts until 4b's unlock, rollout §1.2)*;
 - stages and effort.
