@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but nine are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but ten are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -379,7 +379,8 @@ contacts is D-PQ14.
 | **Recipient on this build** | Everything here | We issue them ML-KEM halves under §7.1, which they ignore. Their slots carry no `kemCiphertext`, so they open the old way (§3.3), with classical forward secrecy only. Our slots to them carry filler, which they ignore |
 | **Recipient on an older build** | Their batches carry no ML-KEM halves, so we seal as today, with filler in the field | Unchanged |
 
-**The first PQ batch.** Our first batch to a contact after the migration pass (§9) carries ML-KEM halves. The
+**The first PQ batch.** Our first batch to a contact after the migration pass (§9) carries ML-KEM halves. It is made
+at the usual refill trigger (Prekey Continuity §3.3), not ahead of it (D-PQ8). The
 contact seals with them once it is on this build and has used up its older keys from us. Keys are used oldest first,
 so that can be up to 20 messages later (D-PQ8).
 
@@ -747,6 +748,7 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ4,** by carrying the ciphertext as a slot field;
 - **D-PQ5,** by generating filler with the pure sampler;
 - **D-PQ7,** by keeping the exchange ML-KEM secrets in the key;
+- **D-PQ8,** by keeping the usual refill trigger;
 - **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open.
 
 Nothing else below is accepted.
@@ -760,7 +762,7 @@ Nothing else below is accepted.
 | D-PQ5 | **The filler's source.** | Decided 2026-12-03: the pure coefficient sampler, the same on every OS (§4.2), tested against CryptoKit ciphertexts (§12). Encapsulating to a throwaway key was rejected: iOS 26 only, so phones below it would need the sampler anyway, and it would only add a second path. |
 | D-PQ6 | **A contact who downgrades after receiving ML-KEM halves.** | Decided 2026-12-03: their slots carry no `kemCiphertext`, so they open the old way, with classical forward secrecy only (§3.3, §7.2). No message is lost, and each slot still has one derivation. |
 | D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Decided 2026-12-03: keep them (§3.2). They are the only post-quantum authentication of the pairing: without them, a quantum adversary who learned our prekey public keys could build a slot that opens. They are also a second PQ secret. Halves go only to pairings that hold them (§7.1). |
-| D-PQ8 | **How fast a pair moves to PQ keys.** | No tier to wait for: the first batch after the migration pass carries halves (§7.2). What is left: send that batch at the next refill, or with the next message to each contact. Either way, oldest-first leaves up to 20 classical keys to use first. Taking the PQ keys first would break the retirement rule of Prekey Continuity §3.1. |
+| D-PQ8 | **How fast a pair moves to PQ keys.** | Decided 2026-12-03: the first batch after the migration pass is made at the usual refill trigger (§7.2). The contact uses keys oldest first, so it reaches that batch after its older keys whenever the batch arrives; making it earlier would only make it ride more messages, at about 45 KB each. Taking the PQ keys first was rejected: it breaks the retirement rule of Prekey Continuity §3.1. |
 | D-PQ9 | **Batch-carrying slots grow by about 45 KB.** | Decided 2026-12-03, for this design: leave it. Today they are already larger than other slots; this design widens the difference in bytes but reveals nothing new, and doesn't depend on depth. Rejected here: padding every slot to batch size (about +48 KB a slot, the only option that closes the signal) and a binary slot encoding (a wire change of its own). Whether to close the signal itself stays **open, needs a decision**, outside this design. |
 | D-PQ10 | **The compose indicator.** | Whether it shows post-quantum forward secrecy (v2.0.0 step 7), and the wording. It must not depend on depth, and must claim no more than §11 4.7 allows. |
 | D-PQ11 | **Card bootstrap.** | Keep Carol's introduction batch P-256 only (§7.3), or give it ML-KEM halves, which would put a second ciphertext into Bob's bootstrap slots. |
