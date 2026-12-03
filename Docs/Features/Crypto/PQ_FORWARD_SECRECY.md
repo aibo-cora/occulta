@@ -206,6 +206,14 @@ domain, `"occulta-pairing-batch-v2"`, used only when the batch carries ML-KEM ha
 its public key, with a UInt16 length in front. The v1 layout and its vectors are unchanged. The digest is in the
 transcript the comparison words come from, so swapping or stripping an ML-KEM key in the exchange changes the words.
 
+**How the exchange advertises it (decided 2026-12-03).** A phone with ML-KEM sets one optional field, `kemPrekeys: true`, in
+its discovery message and in no other. It is encoded only when true, so a phone without ML-KEM sends the same bytes as
+before, and an older build ignores the key. Both discovery messages are in the transcript, so removing or adding the
+advertisement changes the words. Each phone makes its first batch when the exchange's steps begin, after the peer's
+discovery message has arrived, with halves only if both advertised. A peer's first batch that carries halves is refused
+unless both advertised, or if it is mixed or a half fails the modulus check: one rule on both sides, so the two digests
+agree. A batch with halves is digested with the second layout, one without with the first.
+
 ### 4.2 The slot
 
 `OccultaBundle.Recipient` gains one field:

@@ -45,7 +45,7 @@ private final class Phone {
         keys.failing = !pairing
         self.manager.multipeerSession = MCSession(peer: self.id)
         self.manager.pairKeyProvider = keys
-        self.manager.prekeyMaker = { softwareRecord() }
+        self.manager.prekeyMaker = { _ in softwareRecord() }
         self.manager.identityProvider = { [key = self.key] in try key.retrieveIdentity() }
         self.manager.stepDelay = .milliseconds(5)
         // Other suites keep the main thread busy for seconds at a time in a full run; a test that is about the deadline sets its own.
@@ -412,7 +412,7 @@ struct DiscoveryOnceTests {
         manager.multipeerSession = MCSession(peer: MCPeerID(displayName: "a-\(UUID().uuidString)"))
         manager.prepareNonceForTesting(randomBytes(16))
         manager.sendInterceptorForTesting = { _ in }
-        manager.prekeyMaker = { softwareRecord() }
+        manager.prekeyMaker = { _ in softwareRecord() }
         manager.pairKeyProvider = { let keys = SoftwareCardKeys(); keys.failing = true; return keys }()
         let peer = MCPeerID(displayName: "b-\(UUID().uuidString)")
         manager.session(manager.multipeerSession!, peer: peer, didChange: .connected)
@@ -480,7 +480,7 @@ struct UncommittedPeerTests {
     private func connected(initiator: Bool) async throws -> (phone: Phone, peer: MCPeerID, prekeysMade: Counter) {
         let phone = Phone(name: "\(initiator ? "a" : "b")-\(UUID().uuidString)", pairing: true, quantum: false)
         let made = Counter()
-        phone.manager.prekeyMaker = { made.count += 1; return softwareRecord() }
+        phone.manager.prekeyMaker = { _ in made.count += 1; return softwareRecord() }
         phone.manager.sendInterceptorForTesting = { [weak phone] in phone?.record($0) }
         let peer = MCPeerID(displayName: "\(initiator ? "b" : "a")-\(UUID().uuidString)")
         phone.manager.session(phone.manager.multipeerSession!, peer: peer, didChange: .connected)
@@ -499,8 +499,9 @@ struct UncommittedPeerTests {
     func olderBuildRefused(initiator: Bool) async throws {
         let (phone, peer, made) = try await self.connected(initiator: initiator)
         defer { phone.manager.finish() }
-        try #require(made.count == 1, "the first prekeys are made when the peer connects")
-        try #require(phone.manager.ownPrekeys != nil)
+        // Not made at connection any more: the batch carries ML-KEM halves only if both phones advertised them in their discovery
+        // messages, so it waits for the peer's, and for the exchange's steps to begin.
+        try #require(made.count == 0, "no prekeys are made until the peer's discovery message has arrived")
         let sentBefore = phone.sent.count
 
         let older = try self.olderDiscovery()
@@ -509,7 +510,8 @@ struct UncommittedPeerTests {
         #expect(phone.manager.phase == .peerNeedsUpdate)
         #expect(phone.sent.count == sentBefore, "nothing goes out in answer: no nonce, no identity")
         #expect(phone.manager.ownPrekeys == nil && phone.manager.ownPairKeys == nil && phone.manager.ownPairingField == nil,
-                "the prekeys and pair keys made for this peer are discarded")
+                "no prekeys or pair keys are made for this peer, or they are discarded")
+        #expect(made.count == 0)
         #expect(phone.manager.connectedPeerID == nil && phone.manager.peerCommitmentForTesting == nil && phone.manager.peerNonceForTesting == nil)
         #expect(!phone.manager.isStepDeadlineArmed && !phone.manager.isWatchdogArmed, "nothing is left running")
         #expect(phone.payload == nil, "there is nothing to confirm and nothing to save")
@@ -660,7 +662,7 @@ struct StepDeadlineTests {
         let manager = ExchangeManager()
         manager.multipeerSession = MCSession(peer: MCPeerID(displayName: "a-\(UUID().uuidString)"))
         manager.sendInterceptorForTesting = { _ in }
-        manager.prekeyMaker = { softwareRecord() }
+        manager.prekeyMaker = { _ in softwareRecord() }
         manager.pairKeyProvider = { let keys = SoftwareCardKeys(); keys.failing = true; return keys }()
         manager.prepareNonceForTesting(randomBytes(16))
         manager.stepTimeout = 0.4
@@ -818,5 +820,281 @@ struct SendFailureTests {
         await loop.run(until: { loop.b.manager.phase == .failed }, timeout: Self.ceiling)
 
         self.expectEnded(loop.b)
+    }
+}
+
+// MARK: - ML-KEM prekeys, advertised in discovery (`PQ_FORWARD_SECRECY.md` §4.1)
+
+/// A valid ML-KEM-1024 encapsulation key: 1,024 coefficients below 3,329, then ρ.
+private func validEncapsulationKey() -> Data {
+    var bytes = [UInt8]()
+    for _ in 0..<512 {
+        let a = UInt16.random(in: 0..<3_329), b = UInt16.random(in: 0..<3_329)
+        bytes += [UInt8(a & 0xFF), UInt8(a >> 8) | UInt8((b & 0x0F) << 4), UInt8(b >> 4)]
+    }
+    return Data(bytes) + randomBytes(32)
+}
+
+private final class Asked { var withHalves: [Bool] = [] }
+
+@MainActor
+@Suite("PQ forward secrecy — the exchange's first batch", .serialized)
+struct PQExchangeAdvertisementTests {
+
+    /// Records what each phone's batch maker is asked.
+    private func recording(_ loop: Loopback) -> (a: Asked, b: Asked) {
+        let a = Asked(), b = Asked()
+        loop.a.manager.prekeyMaker = { a.withHalves.append($0); return softwareRecord() }
+        loop.b.manager.prekeyMaker = { b.withHalves.append($0); return softwareRecord() }
+        return (a, b)
+    }
+
+    // MARK: The advertisement
+
+    @Test("A phone without ML-KEM sends a discovery message byte for byte as before; one with it adds only kemPrekeys: true",
+          .enabled(if: enclave))
+    func discoveryBytes() async throws {
+        let loop = Loopback(pairing: true)
+        defer { loop.end() }
+        loop.a.manager.preparePostQuantumForTesting()   // a has ML-KEM, b has none
+        await loop.start()
+        await loop.run()
+
+        func keys(of phone: Phone) throws -> Set<String> {
+            let first = try #require(phone.sent.first { Loopback.kind(of: $0) == "discovery" })
+            return Set(try #require(try JSONSerialization.jsonObject(with: first) as? [String: Any]).keys)
+        }
+        let without = try keys(of: loop.b), with = try keys(of: loop.a)
+        #expect(!without.contains("kemPrekeys"), "nothing added for a phone without ML-KEM: \(without)")
+        #expect(with.subtracting(without) == ["kemPrekeys"])
+        #expect(without.subtracting(with).isEmpty)
+        let sentWith = try #require(loop.a.sentExchanges.first { $0.isDiscovery })
+        #expect(sentWith.kemPrekeys == true && sentWith.isDiscovery)
+        #expect(try #require(loop.b.sentExchanges.first { $0.isDiscovery }).kemPrekeys == nil)
+    }
+
+    @Test("An older build's decoder ignores the key: a discovery message with it decodes as one without")
+    func olderDecoderIgnoresIt() throws {
+        let message = Exchange(id: "x", token: Data([1]), version: .v1, nonceCommitment: Data(count: 32), kemPrekeys: true)
+        struct Before: Decodable { let id: String; let token: Data; let nonceCommitment: Data? }
+        let decoded = try JSONDecoder().decode(Before.self, from: try JSONEncoder().encode(message))
+        #expect(decoded.id == "x" && decoded.nonceCommitment == Data(count: 32))
+        let bounded = try BoundedJSON.decode(Exchange.self, from: try JSONEncoder().encode(message))
+        #expect(bounded.isDiscovery && bounded.kemPrekeys == true, "this build's bounded decoder reads it too")
+        #expect(Exchange(id: "x", token: Data([1]), version: .v1, nonceCommitment: Data(count: 32)).kemPrekeys == nil)
+    }
+
+    // MARK: Halves only when both advertised
+
+    @Test("The first batch is made with halves only when both phones advertised", .enabled(if: enclave), arguments: [(true, true), (true, false), (false, true)])
+    func halvesOnlyWhenBoth(aHasMLKEM: Bool, bHasMLKEM: Bool) async throws {
+        let loop = Loopback(pairing: true)
+        defer { loop.end() }
+        let asked = self.recording(loop)
+        if aHasMLKEM { loop.a.manager.preparePostQuantumForTesting() }
+        if bHasMLKEM { loop.b.manager.preparePostQuantumForTesting() }
+        await loop.start()
+        await loop.run()
+
+        let both = aHasMLKEM && bHasMLKEM
+        #expect(asked.a.withHalves == [both] && asked.b.withHalves == [both], "a: \(asked.a.withHalves), b: \(asked.b.withHalves)")
+    }
+
+    @Test("Neither phone has ML-KEM: no halves, and the exchange is as it was")
+    func neitherAdvertises() async throws {
+        let loop = Loopback(pairing: true)
+        defer { loop.end() }
+        let asked = self.recording(loop)
+        await loop.start()
+        await loop.run()
+
+        #expect(asked.a.withHalves == [false] && asked.b.withHalves == [false])
+        #expect(loop.a.words == loop.b.words && loop.a.words != nil)
+        let a = try #require(loop.a.payload?.pairing), b = try #require(loop.b.payload?.pairing)
+        #expect(!a.peerBatch.carriesHalves && !b.peerBatch.carriesHalves)
+        #expect(a.peerBatch.digest == RoutingKey.batchDigest(
+            id: a.peerBatch.id, generatedAt: a.peerBatch.generatedAt, prekeys: a.peerBatch.prekeys, lastResort: a.peerBatch.lastResort
+        ), "version 1 of the digest, unchanged")
+    }
+
+    @Test("Nothing is made until the peer's discovery has arrived: the flag can't be known before", .enabled(if: enclave))
+    func madeAfterDiscovery() async throws {
+        let loop = Loopback(pairing: true)
+        defer { loop.end() }
+        let asked = self.recording(loop)
+        loop.a.manager.preparePostQuantumForTesting()
+        loop.b.manager.preparePostQuantumForTesting()
+        for (me, peer) in [(loop.a, loop.b), (loop.b, loop.a)] {
+            me.manager.session(me.manager.multipeerSession!, peer: peer.id, didChange: .connected)
+        }
+        await loop.settle()
+        #expect(asked.a.withHalves.isEmpty && asked.b.withHalves.isEmpty, "connected, but no discovery message has been delivered")
+        loop.deliver()
+        for (me, peer) in [(loop.a, loop.b), (loop.b, loop.a)] { me.manager.startProtocol(with: peer.id) }
+        #expect(asked.a.withHalves == [true] && asked.b.withHalves == [true])
+    }
+
+    @Test("A relay that removes the advertisement from one discovery message makes the words differ", .enabled(if: enclave))
+    func strippedAdvertisementChangesTheWords() async throws {
+        let loop = Loopback(pairing: true, quantum: true)
+        defer { loop.end() }
+        let asked = self.recording(loop)
+        loop.tamper = { [unowned loop] from, data in
+            guard from === loop.a, let exchange = try? JSONDecoder().decode(Exchange.self, from: data), exchange.isDiscovery,
+                  exchange.kemPrekeys == true else { return data }
+            return try? JSONEncoder().encode(Exchange(
+                id: exchange.id, token: exchange.token, version: exchange.version, nonceCommitment: exchange.nonceCommitment
+            ))
+        }
+        await loop.start()
+        await loop.run()
+
+        #expect(loop.a.payload != nil && loop.b.payload != nil)
+        #expect(loop.a.words != loop.b.words, "the discovery messages are in the transcript the words come from")
+        #expect(asked.b.withHalves == [false], "and b, which saw none, made its batch without halves")
+    }
+
+    @Test("A relay that adds the advertisement to a phone's discovery message makes the words differ", .enabled(if: enclave))
+    func addedAdvertisementChangesTheWords() async throws {
+        let loop = Loopback(pairing: true)
+        defer { loop.end() }
+        loop.a.manager.preparePostQuantumForTesting()   // a advertises; b has no ML-KEM, so the relay adds one to b's
+        _ = self.recording(loop)
+        loop.tamper = { [unowned loop] from, data in
+            guard from === loop.b, let exchange = try? JSONDecoder().decode(Exchange.self, from: data), exchange.isDiscovery,
+                  exchange.kemPrekeys == nil else { return data }
+            return try? JSONEncoder().encode(Exchange(
+                id: exchange.id, token: exchange.token, version: exchange.version, nonceCommitment: exchange.nonceCommitment, kemPrekeys: true
+            ))
+        }
+        await loop.start()
+        await loop.run()
+
+        #expect(loop.a.payload != nil && loop.b.payload != nil)
+        #expect(loop.a.words != loop.b.words)
+    }
+
+    // MARK: Real halves, with an Enclave
+
+    @Test("Both advertise: both first batches carry halves, the digest is version 2, and the words match", .enabled(if: enclave))
+    func bothCarryHalves() async throws {
+        let loop = Loopback(pairing: true, quantum: true)
+        defer { loop.end() }
+        loop.a.manager.prekeyMaker = { try PairingOffer.makeOwnPrekeys(withHalves: $0) }
+        loop.b.manager.prekeyMaker = { try PairingOffer.makeOwnPrekeys(withHalves: $0) }
+        await loop.start()
+        await loop.run()
+
+        let a = try #require(loop.a.payload?.pairing), b = try #require(loop.b.payload?.pairing)
+        #expect(a.peerBatch.carriesHalves && b.peerBatch.carriesHalves)
+        #expect(PrekeyBookkeeper.halvesAreUniformAndValid(prekeys: a.peerBatch.prekeys, lastResort: a.peerBatch.lastResort))
+        #expect(a.peerBatch.prekeys.count == 15 && a.peerBatch.prekeys.allSatisfy { $0.kemPublicKey?.count == 1_568 })
+        #expect(a.peerBatch.digest == RoutingKey.batchDigestV2(
+            id: a.peerBatch.id, generatedAt: a.peerBatch.generatedAt, prekeys: a.peerBatch.prekeys, lastResort: a.peerBatch.lastResort
+        ))
+        #expect(a.peerBatch.digest != RoutingKey.batchDigest(
+            id: a.peerBatch.id, generatedAt: a.peerBatch.generatedAt, prekeys: a.peerBatch.prekeys, lastResort: a.peerBatch.lastResort
+        ))
+        // What we sent is what the peer holds, and our own record keeps the seeds behind it.
+        let sent = try #require(PairingOffer.wireBatch(of: a.ownPrekeys))
+        #expect(PairingOffer.Batch(sent).digest == b.peerBatch.digest)
+        #expect(a.ownPrekeys.ownBatches.first?.keys.allSatisfy { $0.kemSealedSeed != nil } == true)
+        #expect(loop.a.words == loop.b.words && loop.a.words != nil)
+    }
+
+    @Test("Only one phone has ML-KEM: no halves, version 1 of the digest, as before", .enabled(if: enclave))
+    func oneSidedNoHalves() async throws {
+        let loop = Loopback(pairing: true)
+        defer { loop.end() }
+        loop.a.manager.preparePostQuantumForTesting()
+        loop.a.manager.prekeyMaker = { try PairingOffer.makeOwnPrekeys(withHalves: $0) }
+        loop.b.manager.prekeyMaker = { try PairingOffer.makeOwnPrekeys(withHalves: $0) }
+        await loop.start()
+        await loop.run()
+
+        let a = try #require(loop.a.payload?.pairing), b = try #require(loop.b.payload?.pairing)
+        #expect(!a.peerBatch.carriesHalves && !b.peerBatch.carriesHalves)
+        #expect(a.ownPrekeys.ownBatches.first?.keys.allSatisfy { $0.kemSealedSeed == nil } == true)
+        #expect(loop.a.words == loop.b.words)
+    }
+
+    // MARK: The peer's batch
+
+    private func field(prekeys: [OccultaBundle.WirePrekey], lastResort: OccultaBundle.WirePrekey?) -> Exchange.PairingField {
+        Exchange.PairingField(
+            prekeyBatch: OccultaBundle.SealedPayload.PrekeySyncBatch(generatedAt: Date(), prekeys: prekeys, id: randomBytes(16), lastResort: lastResort),
+            agreementKey: randomPoint(), signingKey: randomPoint(), mldsaKey: nil
+        )
+    }
+
+    private var ours: PairingOffer.OwnPairKeys {
+        PairingOffer.OwnPairKeys(
+            agreementBlob: randomBytes(143), agreementKey: randomPoint(), signingBlob: randomBytes(143), signingKey: randomPoint(),
+            mldsaBlob: nil, mldsaKey: nil
+        )
+    }
+
+    private func wire(_ count: Int, halves: Bool) -> [OccultaBundle.WirePrekey] {
+        (0..<count).map { _ in
+            OccultaBundle.WirePrekey(id: UUID().uuidString, publicKey: randomPoint(), kemPublicKey: halves ? validEncapsulationKey() : nil)
+        }
+    }
+
+    private func accepted(_ field: Exchange.PairingField, bothAdvertised: Bool) -> PairingOffer.Batch? {
+        PairingOffer.accepted(field, ours: self.ours, ourIdentity: nil, peerIdentity: randomPoint(), bothAdvertisedKEMPrekeys: bothAdvertised)?.batch
+    }
+
+    @Test("A peer batch without halves is accepted whether or not anyone advertised")
+    func plainBatchAccepted() {
+        let field = self.field(prekeys: self.wire(15, halves: false), lastResort: self.wire(1, halves: false)[0])
+        #expect(self.accepted(field, bothAdvertised: false) != nil && self.accepted(field, bothAdvertised: true) != nil)
+    }
+
+    @Test("A peer batch with halves is refused unless both phones advertised")
+    func halvesNeedBothAdvertised() {
+        let field = self.field(prekeys: self.wire(15, halves: true), lastResort: self.wire(1, halves: true)[0])
+        #expect(self.accepted(field, bothAdvertised: false) == nil, "a peer that didn't advertise, or we didn't")
+        let batch = self.accepted(field, bothAdvertised: true)
+        #expect(batch?.carriesHalves == true)
+    }
+
+    @Test("A mixed batch, or a half that fails the modulus check, is refused even when both advertised")
+    func badHalvesRefused() {
+        var mixed = self.wire(15, halves: true)
+        mixed[3] = OccultaBundle.WirePrekey(id: mixed[3].id, publicKey: mixed[3].publicKey)
+        #expect(self.accepted(self.field(prekeys: mixed, lastResort: self.wire(1, halves: true)[0]), bothAdvertised: true) == nil)
+        #expect(self.accepted(self.field(prekeys: self.wire(15, halves: true), lastResort: self.wire(1, halves: false)[0]), bothAdvertised: true) == nil,
+                "a last-resort key without a half in a batch with halves")
+
+        var invalid = self.wire(15, halves: true)
+        invalid[0] = OccultaBundle.WirePrekey(id: invalid[0].id, publicKey: invalid[0].publicKey, kemPublicKey: Data(repeating: 0xFF, count: 1_568))
+        #expect(self.accepted(self.field(prekeys: invalid, lastResort: self.wire(1, halves: true)[0]), bothAdvertised: true) == nil)
+        var short = self.wire(15, halves: true)
+        short[1] = OccultaBundle.WirePrekey(id: short[1].id, publicKey: short[1].publicKey, kemPublicKey: validEncapsulationKey().dropLast())
+        #expect(self.accepted(self.field(prekeys: short, lastResort: nil), bothAdvertised: true) == nil)
+    }
+
+    @Test("The digest of a batch with halves is version 2: a half stripped or two swapped changes it; without halves it is version 1")
+    func digestVersions() throws {
+        let prekeys = self.wire(15, halves: true), lastResort = self.wire(1, halves: true)[0]
+        let batch = PairingOffer.Batch(OccultaBundle.SealedPayload.PrekeySyncBatch(generatedAt: Date(), prekeys: prekeys, id: randomBytes(16), lastResort: lastResort))
+        #expect(batch.carriesHalves)
+
+        func digest(_ keys: [OccultaBundle.WirePrekey]) -> Data {
+            PairingOffer.Batch(OccultaBundle.SealedPayload.PrekeySyncBatch(generatedAt: batch.generatedAt, prekeys: keys, id: batch.id, lastResort: lastResort)).digest
+        }
+        var stripped = prekeys
+        stripped[2] = OccultaBundle.WirePrekey(id: prekeys[2].id, publicKey: prekeys[2].publicKey)
+        var swapped = prekeys
+        swapped[0] = OccultaBundle.WirePrekey(id: prekeys[0].id, publicKey: prekeys[0].publicKey, kemPublicKey: prekeys[1].kemPublicKey)
+        swapped[1] = OccultaBundle.WirePrekey(id: prekeys[1].id, publicKey: prekeys[1].publicKey, kemPublicKey: prekeys[0].kemPublicKey)
+        #expect(digest(prekeys) == batch.digest)
+        #expect(digest(stripped) != batch.digest && digest(swapped) != batch.digest)
+
+        let plain = PairingOffer.Batch(OccultaBundle.SealedPayload.PrekeySyncBatch(
+            generatedAt: batch.generatedAt, prekeys: prekeys.map { OccultaBundle.WirePrekey(id: $0.id, publicKey: $0.publicKey) }, id: batch.id, lastResort: nil
+        ))
+        #expect(!plain.carriesHalves)
+        #expect(plain.digest == RoutingKey.batchDigest(id: plain.id, generatedAt: plain.generatedAt, prekeys: plain.prekeys, lastResort: nil))
     }
 }
