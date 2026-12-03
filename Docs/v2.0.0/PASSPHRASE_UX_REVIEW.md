@@ -1,7 +1,9 @@
 # v2.1.0 — Passphrase Rollout: UX Review
 
 **Status:** Review, 2026-11-24. Nothing here is decided. It changes no design document and no code; the owner
-chooses which findings to adopt. Written against `PASSPHRASE_ROLLOUT.md` as of `e547de7b`, with
+chooses which findings to adopt. *2026-11-28: the owner decided part of it, recorded in §F, and the phrase entry
+screen settled finding 5; what has no decision yet is listed at the end of §F. §F's silent move (item 3) and §G were
+replaced the same day by "nobody moves until they act" (notes there).* Written against `PASSPHRASE_ROLLOUT.md` as of `e547de7b`, with
 `PASSPHRASE_LAYER_KEYS.md`, the passphrase entries in `decisions.md`, and the screens the plan replaces:
 `PINEntry`, `SecureModeSetupFlow`, `SecureModeDeactivateFlow`, `Settings` (Security, Erase All Data), `AppScreen`,
 `OnboardingView` and `Manager.PassphraseGenerator`. `Friction/` was read; it is about pairing and adoption and says
@@ -667,8 +669,8 @@ Taken one at a time, each after the trade-off and the threat check were put to t
 |---|---|---|
 | 1 | **The phrase is opt-in.** It is offered, not forced. People who foresee coercion take it at a time they choose. This reverses rollout decision 10 and the forced migration of §3.1 and §3.2. It is consistent with decision 5, "the passphrase stays optional". | 1, 4, 10, 11 |
 | 2 | **The offer.** To an install with a PIN, at the first unlock after the update: a short, neutral explanation of the feature and three choices, **Migrate Now** (the setup ladder), **Remind me Later** and **Dismiss**. It stays available in Settings after a Dismiss. See "The offer" below. | 1, 4 |
-| 3 | **Every PIN install moves to the new store silently at the update,** under today's device-only key, with the PIN as the lock screen (§1.4's path; the PIN adds no entropy today, so protection is unchanged). Migrate Now only replaces that key with a phrase. This is so that opting in marks no one (Rule 3). | 1, 11 |
-| 4 | **Secure Mode installs stay on the old store until they opt in,** with the same offer. Migrate Now runs the existing setup, all phrases in one sitting (Rule 2), at a time they choose. Their mark is today's `app.layer.key.occulta.v1` keychain item, which opting in removes. No silent move of layers is designed. | 1, 11 |
+| 3 | **Every PIN install moves to the new store silently at the update,** under today's device-only key, with the PIN as the lock screen (§1.4's path; the PIN adds no entropy today, so protection is unchanged). Migrate Now only replaces that key with a phrase. This is so that opting in marks no one (Rule 3). *Superseded 2026-11-28 by gap 1, "nobody moves until they act": no install moves at the update; every install made before 2.1.0 stays on today's store until it opts in (`PASSPHRASE_ROLLOUT.md` summary and §3.1; `decisions.md`, "The passphrase is opt-in, 2026-11-28").* | 1, 11 |
+| 4 | **Secure Mode installs stay on the old store until they opt in,** with the same offer. Migrate Now runs the existing setup, all phrases in one sitting (Rule 2), at a time they choose. Their mark is today's `app.layer.key.occulta.v1` keychain item, which opting in removes. No silent move of layers is designed. *Corrected 2026-11-28: every install creates that key at first launch (`Manager+Security.swift`, the bootstrap in `init`), so it marks nothing. Under gap 1 this item covers every install made before 2.1.0, not only Secure Mode ones.* | 1, 11 |
 | 4b | **No release-wide date and no gate.** The old store is deleted at the first cold-launch unlock after setup that opens a space with content. | 1 |
 | 5 | **Unlock tap:** the lock screen stops at 7 words, and nothing is derived until an explicit Unlock. | 2, 5 |
 | 6 | **Label: "Lock now"**, in Settings > Security. Not "Switch Account" or "Switch space". | 6 |
@@ -695,30 +697,52 @@ Taken one at a time, each after the trade-off and the threat check were put to t
 - **8a stands for Secure Mode installs, with a "drop that layer" choice** (finding 11). A layer can migrate alone from
   any layer, the old store waits for the real user, and a forgotten decoy phrase can be dropped, the same at every depth.
   The lock screen's layout while the paths coexist is left to stage 6.
-- **A plan for the silent move's tests and migration is in §G.**
+- **A plan for the silent move's tests and migration is in §G.** *(Superseded with item 3: the tests now live in
+  `PASSPHRASE_ROLLOUT.md` §3.3, "the opt-in path".)*
 
 **Gaps found while writing §G, decided 2026-11-28**
 - **Turning Secure Mode on after the silent move: not possible as PIN layers.** `secureMode` is on in the shipped
   `features.plist`, so a PIN-only person can turn on duress PINs today. On an install that has moved, the Secure Mode
   control in Settings > Security becomes the phrase offer (Migrate Now), and extra spaces come from "add a space"
   (finding 7) after they opt in. Existing Secure Mode installs are not moved and keep their controls. This changes a
-  feature that ships today, so the release notes have to say so.
+  feature that ships today, so the release notes have to say so. *Superseded 2026-11-28 by gap 1: no install moves,
+  so the Secure Mode control stays as it is today on every install made before 2.1.0, with the offer beside it, and
+  no shipped feature changes before an install opts in. After opting in, further spaces come from "add a space"
+  (`PASSPHRASE_ROLLOUT.md` §3.1).*
 - **Downgrade: accepted,** as on 2026-10-16 (`decisions.md`, "Accept the prekey loss on downgrade"). Only TestFlight and
   sideloaded builds can downgrade. The new store is a separate file, so upgrading again finds the data. The case where
   the older build wrote its own store in the meantime stays with rollout decision 18. Add a line to the TestFlight notes.
 
 **What is still open, needs a decision**
-- **Nothing is left open in this document.** The follow-ups below, outside it, are what remain.
+- ~~**Nothing is left open in this document.** The follow-ups below, outside it, are what remain.~~ *Corrected
+  2026-11-29:* §F and the entry screen decide findings 1, 2, 5, 6 and 11, and parts of 3, 4 and 14. These have no
+  decision recorded, each open, needs a decision:
+  - 5d: a clear-all, and press-and-hold on the dots;
+  - finding 7, "Add another space";
+  - finding 8, the phrase screen open to capture;
+  - finding 9, Erase All Data's name and copy;
+  - finding 10's suggestions: two actions instead of a toggle, and the line after re-lock;
+  - finding 12, "Forgot your phrase?" and the setup copy;
+  - finding 13, accessibility beyond VoiceOver;
+  - finding 14's "hear it" button and keyboard layouts (word swaps were rejected);
+  - finding 15, a refused file kept for the right space;
+  - findings 16 and 17, old copy and the generator's display.
 
 **Follow-ups outside this document.** The rollout (`PASSPHRASE_ROLLOUT.md`, §3.1, §3.2, §1.2, §8 items 4 and 10, and
 the stage 6 rows), the layer-keys spec and `decisions.md` still describe the forced migration. They need rewriting
 to match, and the rollout's last open items are on another branch (PR #221), so I have not edited them here. Findings
-10, 11 and 12 should be re-read under opt-in.
+10, 11 and 12 should be re-read under opt-in. *Done 2026-11-28 in PR #221: the three documents describe opt-in, and
+`PASSPHRASE_ROLLOUT.md` §3.2 re-reads findings 10 to 12.*
 
 
 ---
 
 ## G. Tests and migration plan for the silent move (§F, item 3)
+
+*Superseded 2026-11-28 by gap 1, "nobody moves until they act": no install moves silently, so this plan is not
+built. `PASSPHRASE_ROLLOUT.md` §3.3, "the opt-in path", turns its move tests into tests that nothing moves at the
+update and applies its migration order to Migrate Now, keeping the old store until 4b's unlock rather than deleting it
+at step 4. Kept as written for the record.*
 
 Applies to installs with a PIN and no Secure Mode layers, and to installs with no lock. Secure Mode installs are never
 moved silently. Unit tests for every item; where a real Enclave is needed the suite gates on it, otherwise it injects a

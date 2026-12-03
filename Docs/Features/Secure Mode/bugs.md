@@ -13897,7 +13897,10 @@ mechanism is the same.
   `ROLLOUT_PLAN.md` still proposes it for the passphrase migration, where a downgrade would delete everything
   resealed rather than prekey records alone. That is not decided. *Decided 2026-10-19 for the passphrase
   migration:* a new store file, with the old store kept until graduation as Rule 4's way back
-  (`decisions.md`, 2026-10-19). The prekey refactor's acceptance above is unchanged.
+  (`decisions.md`, 2026-10-19). The prekey refactor's acceptance above is unchanged. *2026-10-29:* no way back, and a
+  downgrade after the passphrase migration is not supported; the new store file stays. *2026-11-28:* the loss is
+  accepted for TestFlight and sideloaded builds, and the old store lasts until 4b's unlock after an install opts in
+  (`PASSPHRASE_ROLLOUT.md` §8, item 18).
 - **Already rejected:** a "last reported version" marker (D6). It would be a downgrade lever for anyone with
   temporary use of a contact's identity key.
 
@@ -13938,7 +13941,8 @@ other keys (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md`, decision 15). Not verified on a
 - **Decided 2026-10-19 by the owner (decision 15):** per-install keys stay in the keychain, the new phrase key
   included. Erase All Data deletes the share staging key, built and merged 2026-10-19 (PR #118, with #119's
   sweep of unread `inbound/` handoffs).
-- **Still open, needs a decision:** the legacy keychain prekeys, and the shard custody key.
+- ~~**Still open, needs a decision:** the legacy keychain prekeys, and the shard custody key.~~ *Decided 2026-11-15
+  (above).* *2026-11-28 (opt-in):* both go when an install opts in; one that hasn't keeps them.
 `SECURITY_CHECKLIST.md` (the 2026-08-15 correction under Bug 82) already relies on the same iOS behaviour for
 the identity key.
 
@@ -14191,7 +14195,7 @@ xcodebuild -project Occulta.xcodeproj -scheme OccultaTests \
   - **Not carried over, by decision.** Dev-build files sealed under release's compose key, ECDH against G, are not resealed and have no fallback: they are unreadable in a build with Stage 8, and a plaintext group draft file from an earlier dev build is sealed in place by `adopt` as before.
   - **Open, needs a decision.** (a) The file reseal runs at launch, in `OccultaApp.init`, like the rest of the upgrade. A draft holding very large videos (up to gigabytes) on a device that reaches iOS 26 could keep the launch past the system's time limit. A killed launch loses nothing and the next one continues file by file, but a single file too big to reseal within one launch would keep failing. Nothing splits a file. (b) A draft file whose header authenticates under the classical key but whose chunks don't (disk corruption) stops the upgrade every launch, which leaves that device classical and its other data unchanged; skipping it would commit and leave the file unreadable, which is the loss the stage exists to prevent.
 
-**Decisions.** D1 is the user's, 2026-10-21: the tier Keychain secrets on every iOS version, plus an Enclave ML-KEM term on iOS 26+ for all three tiers, share staging included. Below iOS 26, a keychain dump that holds Q and the tier secret, analysed later with a quantum computer, stays open, needs a decision, until the device reaches 26 or the passphrase ships. D6 (accept the downgrade loss for TestFlight and sideload) and the `Contact.Profile.identifier` question (left byte-identical, with every reference to it) were decided by the user, 2026-10-21; the address-book link that leaves readable to a holder of Q is open, needs a decision. D2 to D5 and D7 to D9 are recommended; open, needs a decision (`Docs/General/decisions.md`, "Fix Bug 171 on every iOS version, and add ML-KEM on iOS 26+").
+**Decisions.** D1 is the user's, 2026-10-21: the tier Keychain secrets on every iOS version, plus an Enclave ML-KEM term on iOS 26+ for all three tiers, share staging included. Below iOS 26, a keychain dump that holds Q and the tier secret, analysed later with a quantum computer, stays open, needs a decision, until the device reaches 26 or the passphrase ships *(2026-11-28: or the install opts in, since the phrase is opt-in)*. D6 (accept the downgrade loss for TestFlight and sideload) and the `Contact.Profile.identifier` question (left byte-identical, with every reference to it) were decided by the user, 2026-10-21; the address-book link that leaves readable to a holder of Q is open, needs a decision. D2 to D5 and D7 to D9 are recommended; open, needs a decision (`Docs/General/decisions.md`, "Fix Bug 171 on every iOS version, and add ML-KEM on iOS 26+"). *D2 was decided 2026-10-29 by the owner, as recommended (`decisions.md`, "The Enclave does not take part in every phrase guess").*
 
 The fix is a derivation with a secret input that only the Enclave can supply, not a rewording of what the current one gives. Every option below changes every affected key, so each needs a one-way reseal of what's under it, with the migration plan and tests that stage requires. There is precedent: `kLocalDBHybridKeyInfo` keeps the old and new local DB keys from ever being equivalent. No option helps ciphertext already sealed under the old keys and copied: Q recomputes those.
 
@@ -15307,6 +15311,9 @@ rollout (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §8, 23). **For the passphrase roll
 remains, and every store today's app writes, are still open.~~ **Decided 2026-11-15 by the owner:** no SwiftData
 after migration. Install-wide state moves to its own table in the plain SQLite file, sealed under the device-only
 key, and the SwiftData store is deleted with the old store once the reseal is verified, so this closes for 2.1.0.
+*2026-11-28 (opt-in, 4b):* the old store, and the SwiftData file with it, goes at the first cold-launch unlock after
+setup that opens a space with content, so this closes for an install once it opts in; one that hasn't keeps today's
+store and its history (`PASSPHRASE_ROLLOUT.md` summary, §1.2).
 No stopgap for 2.0.x: purging the history leaves its freed pages, since `secure_delete` doesn't reach SwiftData's
 connection (Bugs 210 and 229). Images taken before the migration keep the log (`PASSPHRASE_ROLLOUT.md` §8, 23;
 `decisions.md`, 2026-11-15).
@@ -15670,7 +15677,10 @@ Nothing differs by depth. The event is sent at any depth; the listener reconcile
 
 ## Bug 196 — A file names its sender by identity key alone, so two pairings with one person can't be told apart
 
-**Status:** Fixed in the build on `v2.0.1/pairing-secret` (2026-11-04), not merged; reworked 2026-11-05 (see "Stage 2" at the
+**Status:** Fixed in the build on `v2.0.1/pairing-secret` (2026-11-04), not merged *(merged into `develop`
+2026-11-10 and shipped in 2.0.1, `PASSPHRASE_ROLLOUT.md` §7.2 stage P; 2026-11-27: every pairing made before 2.0.1
+keeps the identity fingerprint until re-paired in person, a stated limit with a re-pair note, rollout §8 item 30)*;
+reworked 2026-11-05 (see "Stage 2" at the
 end, which supersedes the swap and the identity-only derivation described below: **the swap was not kept**). Cards stay
 deferred (decided 2026-11-04) and the identity-key visibility stays as decided there. Design decided 2026-11-03 by the owner (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §8, item 30;
 `Docs/General/decisions.md`, "A secret per pairing routes and binds every bundle"), then settled with the owner in this
