@@ -66,7 +66,7 @@ public enum PQForwardSecrecy {
         public enum Failure: Error, Equatable {
             /// An input of the wrong size.
             case malformed
-            /// `R` is the P-256 generator: an ECDH against it gives back the prekey's public key (Bug 171).
+            /// `R` is the P-256 generator G or −G: an ECDH against either is a function of the prekey's public key alone (Bug 171).
             case generatorRefused
             /// Wrong ECDH output, `R`, prekey ID, public key, or a changed byte.
             case authenticationFailed
@@ -79,6 +79,12 @@ public enum PQForwardSecrecy {
             0x4F, 0xE3, 0x42, 0xE2, 0xFE, 0x1A, 0x7F, 0x9B, 0x8E, 0xE7, 0xEB, 0x4A, 0x7C, 0x0F, 0x9E, 0x16,
             0x2B, 0xCE, 0x33, 0x57, 0x6B, 0x31, 0x5E, 0xCE, 0xCB, 0xB6, 0x40, 0x68, 0x37, 0xBF, 0x51, 0xF5,
         ])
+
+        /// Whether `point` has the generator's x-coordinate: G itself or −G. The ECDH output is an x-coordinate, so both give
+        /// the same output, and against either it is a function of the prekey's public key alone (Bug 171).
+        static func hasGeneratorX(_ point: Data) -> Bool {
+            point.count >= 33 && point.subdata(in: point.startIndex + 1 ..< point.startIndex + 33) == Self.generator.subdata(in: 1..<33)
+        }
 
         /// `HKDF-SHA256(ikm: ecdhOutput, salt: prekeyPublicKey, info: info ‖ prekeyID)`, 32 bytes.
         public static func wrapKey(ecdhOutput: Data, prekeyPublicKey: Data, prekeyID: Data) -> SymmetricKey? {
@@ -103,7 +109,7 @@ public enum PQForwardSecrecy {
             seed: Data, ecdhOutput: Data, ephemeralPoint: Data, prekeyPublicKey: Data, prekeyID: Data, nonce: AES.GCM.Nonce?
         ) throws -> Data {
             guard seed.count == Self.seedSize, ephemeralPoint.count == PQForwardSecrecy.p256KeySize else { throw Failure.malformed }
-            guard ephemeralPoint != Self.generator else { throw Failure.generatorRefused }
+            guard !Self.hasGeneratorX(ephemeralPoint) else { throw Failure.generatorRefused }
             guard let key = Self.wrapKey(ecdhOutput: ecdhOutput, prekeyPublicKey: prekeyPublicKey, prekeyID: prekeyID) else {
                 throw Failure.malformed
             }
@@ -121,7 +127,7 @@ public enum PQForwardSecrecy {
         /// The 64-byte seed.
         public static func open(stored: Data, ecdhOutput: Data, prekeyPublicKey: Data, prekeyID: Data) throws -> Data {
             guard let point = Self.ephemeralPoint(in: stored) else { throw Failure.malformed }
-            guard point != Self.generator else { throw Failure.generatorRefused }
+            guard !Self.hasGeneratorX(point) else { throw Failure.generatorRefused }
             guard let key = Self.wrapKey(ecdhOutput: ecdhOutput, prekeyPublicKey: prekeyPublicKey, prekeyID: prekeyID) else {
                 throw Failure.malformed
             }

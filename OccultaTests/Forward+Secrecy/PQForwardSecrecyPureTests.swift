@@ -16,6 +16,13 @@ import CryptoKit
 private func random(_ count: Int) -> Data { Data((0..<count).map { _ in UInt8.random(in: .min ... .max) }) }
 private func point() -> Data { P256.KeyAgreement.PrivateKey().publicKey.x963Representation }
 private func bytes(_ key: SymmetricKey) -> Data { key.withUnsafeBytes { Data($0) } }
+private extension Data {
+    init(hexBytes hex: String) {
+        self.init(stride(from: 0, to: hex.count, by: 2).map { i in
+            UInt8(hex[hex.index(hex.startIndex, offsetBy: i)..<hex.index(hex.startIndex, offsetBy: i + 2)], radix: 16)!
+        })
+    }
+}
 private func flipped(_ data: Data, at index: Int = 0) -> Data { var copy = data; copy[copy.startIndex + index] ^= 0x01; return copy }
 
 // MARK: - Combiner
@@ -181,22 +188,31 @@ struct PQSeedWrapTests {
         #expect(throws: Wrap.Failure.malformed) { try open(Data(stored.dropLast())) }
     }
 
-    @Test("R equal to the P-256 generator is refused when sealing and when opening")
+    @Test("R equal to the P-256 generator, or its negation, is refused when sealing and when opening")
     func generatorRefused() throws {
         // Control: the constant is the generator, scalar 1.
         var one = Data(count: 32); one[31] = 1
         #expect(Wrap.generator == (try P256.KeyAgreement.PrivateKey(rawRepresentation: one)).publicKey.x963Representation)
 
+        // −G: the same x, y = p − Gy. Control: it is a real point on the curve, with G's x and another y.
+        let negated = Wrap.generator.prefix(33) + Data(hexBytes: "b01cbd1c01e58065711814b583f061e9d431cca994cea1313449bf97c840ae0a")
+        _ = try P256.KeyAgreement.PublicKey(x963Representation: negated)
+        #expect(negated != Wrap.generator && negated.dropFirst().prefix(32) == Wrap.generator.dropFirst().prefix(32))
+
         let f = Fixture()
         let ecdh = random(32)
-        #expect(throws: Wrap.Failure.generatorRefused) {
-            try Wrap.seal(seed: f.seed, ecdhOutput: ecdh, ephemeralPoint: Wrap.generator, prekeyPublicKey: f.prekeyPublic, prekeyID: f.id)
+        for bad in [Wrap.generator, negated] {
+            #expect(throws: Wrap.Failure.generatorRefused) {
+                try Wrap.seal(seed: f.seed, ecdhOutput: ecdh, ephemeralPoint: bad, prekeyPublicKey: f.prekeyPublic, prekeyID: f.id)
+            }
+            // A stored wrap whose R was replaced with it.
+            let stored = try f.sealed()
+            #expect(throws: Wrap.Failure.generatorRefused) {
+                try Wrap.open(stored: bad + stored.dropFirst(65), ecdhOutput: ecdh, prekeyPublicKey: f.prekeyPublic, prekeyID: f.id)
+            }
         }
-        // A stored wrap whose R was replaced with the generator.
-        let stored = try f.sealed()
-        #expect(throws: Wrap.Failure.generatorRefused) {
-            try Wrap.open(stored: Wrap.generator + stored.dropFirst(65), ecdhOutput: ecdh, prekeyPublicKey: f.prekeyPublic, prekeyID: f.id)
-        }
+        // Control: a point with another x is not refused.
+        #expect(!Wrap.hasGeneratorX(f.point))
     }
 
     @Test("Inputs of the wrong size are refused")
@@ -442,7 +458,9 @@ struct PQWireTests {
         #expect(try JSONDecoder().decode(OccultaBundle.WirePrekey.self, from: JSONEncoder().encode(without)) == without)
         let plain = try #require(String(data: JSONEncoder().encode(without), encoding: .utf8))
         #expect(!plain.contains("kemPublicKey"))
-        #expect(try JSONEncoder().encode(without) == JSONEncoder().encode(PreviousWirePrekey(id: without.id, publicKey: without.publicKey)),
+        let sorted = JSONEncoder()
+        sorted.outputFormatting = .sortedKeys
+        #expect(try sorted.encode(without) == sorted.encode(PreviousWirePrekey(id: without.id, publicKey: without.publicKey)),
                 "a key without a half encodes as the previous release's key does")
     }
 
