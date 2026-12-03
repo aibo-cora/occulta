@@ -281,6 +281,51 @@ struct KEMFillerTests {
         #expect(draws.max()! > 3_320)
     }
 
+    /// The draws a filler shares across its coefficients take all five 12-bit slices of every word, so the slices after the
+    /// first are tested here; `uniform(using:)` below takes only the first of a word.
+    @Test("Draws carried over a word are uniform in [0, q) in every slice position, and rejection leaves no modulo bias")
+    func bulkDrawsAreUniform() {
+        var generator = SystemRandomNumberGenerator()
+        var draws = KEMCiphertextFiller.Draws()
+        let samples = 10_000_000
+        var counts = [Int](repeating: 0, count: 3_329)
+        var low = [Int](repeating: 0, count: 3_329), high = [Int](repeating: 0, count: 3_329)
+        for index in 0..<samples {
+            let value = Int(draws.next(using: &generator))
+            counts[value] += 1
+            if index % 2 == 0 { low[value] += 1 } else { high[value] += 1 }
+        }
+        func limit(_ buckets: Int) -> Double { Double(buckets - 1) + 6 * (Double(2 * (buckets - 1))).squareRoot() }
+        let expected = [Double](repeating: 1.0 / 3_329.0, count: 3_329)
+        #expect(goodness(counts, expected: expected) < limit(3_329))
+        // Draws alternate between early and late slices of a word, so each half has to be uniform on its own.
+        #expect(goodness(low, expected: expected) < limit(3_329))
+        #expect(goodness(high, expected: expected) < limit(3_329))
+    }
+
+    /// A counting generator: how many words a filler takes.
+    private struct CountingGenerator: RandomNumberGenerator {
+        var inner = SystemRandomNumberGenerator()
+        var calls = 0
+        mutating func next() -> UInt64 { self.calls += 1; return self.inner.next() }
+    }
+
+    @Test("A filler takes about 330 words from the generator, not one call a draw")
+    func fillerDrawsInBulk() {
+        var generator = CountingGenerator()
+        let filler = KEMCiphertextFiller.make(using: &generator)
+        #expect(filler.count == 1_568)
+        // 1,280 coefficients at 5 draws a word, with 19 % of draws rejected (4,096 → 3,329): about 316 words.
+        #expect(generator.calls > 250 && generator.calls < 420, "\(generator.calls) calls")
+    }
+
+    @Test("The same seed gives the same filler")
+    func seededFillerIsReproducible() {
+        var first = SeededGenerator(state: 42), second = SeededGenerator(state: 42), other = SeededGenerator(state: 43)
+        #expect(KEMCiphertextFiller.make(using: &first) == KEMCiphertextFiller.make(using: &second))
+        #expect(KEMCiphertextFiller.make(using: &first) != KEMCiphertextFiller.make(using: &other))
+    }
+
     // The filler is sampled with the same code as the test of the exact distribution below, so the exact test is
     // what says the coefficient histograms are right; the CryptoKit test says the packing and the shape are those of a real one.
 

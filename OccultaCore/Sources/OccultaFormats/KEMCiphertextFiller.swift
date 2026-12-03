@@ -25,16 +25,37 @@ public enum KEMCiphertextFiller {
     }
 
     static func make<G: RandomNumberGenerator>(using generator: inout G) -> Data {
-        let wide   = (0..<Self.wideCount).map   { _ in Self.compress(Self.uniform(using: &generator), bits: 11) }
-        let narrow = (0..<Self.narrowCount).map { _ in Self.compress(Self.uniform(using: &generator), bits: 5) }
+        var draws = Draws()
+        let wide   = (0..<Self.wideCount).map   { _ in Self.compress(draws.next(using: &generator), bits: 11) }
+        let narrow = (0..<Self.narrowCount).map { _ in Self.compress(draws.next(using: &generator), bits: 5) }
         return Self.encode(wide, bits: 11) + Self.encode(narrow, bits: 5)
     }
 
-    /// Uniform in [0, q) by rejection: 12-bit draws at or above q are discarded, so there is no modulo bias.
+    /// One draw, uniform in [0, q). `make` shares its `Draws` across every coefficient; this is the same sampler with
+    /// nothing carried over, for a test of the draw itself.
     static func uniform<G: RandomNumberGenerator>(using generator: inout G) -> UInt32 {
-        while true {
-            let value = UInt32.random(in: 0..<4_096, using: &generator)
-            if value < Self.modulus { return value }
+        var draws = Draws()
+        return draws.next(using: &generator)
+    }
+
+    /// Uniform draws in [0, q) by rejection, from a 64-bit word at a time: each word is five independent 12-bit draws (its
+    /// top four bits are unused), so a filler needs about 330 calls to the generator instead of 1,600, which is what made
+    /// it cost 60 times an encapsulation. A 12-bit draw at or above q is discarded, so there is no modulo bias.
+    struct Draws {
+        private var word: UInt64 = 0
+        private var remaining = 0
+
+        mutating func next<G: RandomNumberGenerator>(using generator: inout G) -> UInt32 {
+            while true {
+                if self.remaining == 0 {
+                    self.word = generator.next()
+                    self.remaining = 5
+                }
+                let value = UInt32(truncatingIfNeeded: self.word & 0xFFF)
+                self.word >>= 12
+                self.remaining -= 1
+                if value < KEMCiphertextFiller.modulus { return value }
+            }
         }
     }
 
