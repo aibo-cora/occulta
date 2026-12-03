@@ -1,0 +1,670 @@
+# Post-Quantum Forward Secrecy — Design
+
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13, each **open, needs a
+decision**.
+**Related:**
+- `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
+- `Docs/Features/Bundle/SPEC.md` and `STREAMING_SPEC.md`: the wire format this changes.
+- `Docs/Features/Prekey Continuity/DESIGN.md`: prekeys as Enclave blobs in the sealed record (D9), the batch, the
+  last-resort key (§3.1), refill and append (§3.3), the fixed-size record (Bug 161). Everything here builds on it.
+- `Docs/Features/Group Messaging/SPEC.md`: the slot format.
+- `Docs/Features/Introduction Cards/SPEC.md` §4.3: the card bootstrap layer, the one place a slot carries an ML-KEM
+  ciphertext today.
+- `Docs/Audit/CRYPTO_REVIEW_CHECKLIST.md`: §11 is this design's review in that format.
+
+---
+
+## 1. The gap
+
+A forward-secret bundle's session key is HKDF over two kinds of secret:
+
+- **An ECDH output** between the sender's ephemeral P-256 key and the recipient's one-time prekey. Both private keys
+  are gone once the message is opened. This is what gives forward secrecy.
+- **Two ML-KEM-1024 shared secrets** from the in-person exchange (`QuantumKeyMaterial`). They are made once per
+  pairing, reused for every message, and kept on both phones, sealed under the local DB key. This is what gives
+  resistance to a quantum computer.
+
+Each covers one adversary, and neither covers both at once:
+
+| Adversary | Today |
+|---|---|
+| Records bundles, later has a quantum computer | Protected: the ML-KEM secrets were never on the wire |
+| Records bundles, later seizes a phone | Protected for opened messages: the prekey and ephemeral keys are gone |
+| Records bundles, later seizes a phone **and** has a quantum computer | **Not protected.** The phone gives the ML-KEM secrets; Shor's algorithm gives the P-256 ECDH from the public keys in the bundle |
+
+So forward secrecy is classical only. This is the "Messages copied in transit, phone seized later" row of
+`Docs/v2.0.0/PROTECTION_ASSESSMENT.md`, against an adversary that also has a quantum computer. CNSA 2.0 (ML-KEM-1024)
+is the target that NSA's 2026-12-02 advisory asks to reach sooner. Signal (PQXDH, then SPQR) and Apple (PQ3) close the
+same gap the same way: a fresh KEM key per prekey or per ratchet step, deleted after use.
+
+## 2. Goal and non-goals
+
+**Goal.** A message sealed to one of our one-time prekeys can't be opened once that prekey is deleted, even by an
+adversary who holds every recorded bundle, the pairing's static ML-KEM secrets, both phones' long-term keys and a
+quantum computer.
+
+**How.** Each one-time prekey, and each last-resort key, gets a second half: an ML-KEM-1024 key, made in the Secure
+Enclave and kept as a blob in the contact's sealed record, like the P-256 half (D9). A sender encapsulates to it for
+every message and puts the ciphertext in the slot. The receiver decapsulates and folds the secret into the session key,
+and deletes both halves together when the prekey is consumed.
+
+**Non-goals.**
+- **Post-compromise security.** No ratchet, for the reasons in Prekey Continuity §4.2.
+- **Post-quantum signatures.** The slot's ephemeral-key signature stays ECDSA (§11, 4.7).
+- **The long-term path.** A long-term slot has no prekey to carry a KEM key. It keeps its static ML-KEM secrets (§8).
+- **Classical-only pairings and phones below iOS 26.** Unchanged (§7.4).
+
+---
+
+## 3. Key derivation
+
+### 3.1 The combiner
+
+For a slot sealed to a prekey that has an ML-KEM half:
+
+```
+ecdh   = ECDH(ephemeral, prekey), X9.63-KDF with SHA-256, 32 bytes          (as today)
+ssKEM  = ML-KEM-1024.Decaps(prekey's ML-KEM half, kemCiphertext), 32 bytes  (sender: from Encaps)
+s₁, s₂ = the pairing's two exchange ML-KEM secrets, sorted bytewise         (as today)
+
+IKM  = ecdh ‖ ssKEM ‖ s₁ ‖ s₂                       128 bytes, every part fixed-length
+salt = ephemeralPublicKey XOR prekeyPublicKey       65 bytes                   (as today)
+info = "Occulta-v3-hybrid-pq-fs-kem-transport-2026" ‖ SHA-256(kemCiphertext)
+key  = HKDF-SHA256(IKM, salt, info, 32 bytes)
+```
+
+It is `Manager.Key.forwardSecretSessionKey` with one more 32-byte secret and its own info string. The new function
+takes plain `Data` and returns a `SymmetricKey`, so it lives with the other pure derivations and is pinned by interop
+vectors. Both kinds of private key, the Enclave blob and a test key, go through the one function, as the P-256 half
+does today (`ForwardSecretDerivationEquivalenceTests`).
+
+### 3.2 Why each input is there
+
+- **`ecdh`** keeps today's classical security. If ML-KEM fell, a message would still be as safe as today.
+- **`ssKEM`** gives the forward secrecy against a quantum adversary. Its private key is deleted with the prekey.
+- **`s₁ ‖ s₂` stay in.** Proposed, open (§13, D-PQ7). They cost nothing, since every pairing that gets ML-KEM halves
+  holds them (§7.1). And they do two things the per-message secret doesn't:
+  - **They authenticate the pairing against a quantum adversary.** The slot's signature over the ephemeral key is
+    ECDSA, which a quantum computer forges. A slot that opens without the static secrets can't be built by anyone who
+    wasn't at the exchange. This includes the batches that carry the ML-KEM public keys: they ride inside slots sealed
+    with the static secrets, so a quantum adversary without them can't substitute a key of their own.
+  - **They are a second post-quantum secret** if the per-prekey key is ever weak, for example through a flaw in the
+    Enclave's ML-KEM.
+- **`SHA-256(kemCiphertext)` in `info`.** It binds the ciphertext to the key, the same pattern as the Enclave-bound
+  local keys (`Key+Manager.swift`, `info ‖ SHA-256(c)`). FIPS 203's shared secret already depends on the encapsulation
+  key, so the public key isn't hashed in as well. Doing that would cost the receiver a public-key derivation from the
+  blob on every open.
+- **A new info string**, distinct from `kHybridFSTransportKeyInfo`, `kHybridTransportKeyInfo` and every other label, so
+  no PQ-FS key can equal a key from another path even if its inputs did.
+
+### 3.3 Which derivation a slot uses
+
+**The receiver decides from its own record, not from anything in the bundle.** When the slot's `prekeyID` names a
+prekey whose record entry has an ML-KEM half, or derives from a last-resort key that has one, only §3.1 is tried.
+Otherwise only today's derivation is tried.
+
+- **No new mode value.** A PQ-FS slot keeps `mode = .forwardSecret`. So there is no cleartext signal that an attacker
+  could flip to steer the receiver to a weaker path, and no new mode for old builds to reject.
+- **No receive-side fallback.** A slot sealed without the KEM secret to a key that has a KEM half doesn't open. This
+  matches the rule in `OccultaBundle.Mode`: one derivation per slot, no fallback on receive. Whether to relax it for a
+  contact who downgrades is D-PQ6.
+
+**Sender rule.** An inbound key with an ML-KEM public key is always sealed to with §3.1. A sender that can't do that
+(no provider, or the pairing's static secrets are unreadable) skips such keys for that contact and seals as it does
+for a contact whose keys have run out. It never seals one of them the old way. §7.1 makes this unreachable in
+practice: such keys are only issued to pairings that hold the static secrets, which needs ML-KEM on both phones.
+
+### 3.4 Pair-key pairings
+
+The slot key of a pair-key pairing is `RoutingKey.bind(derivedKey, routingKey)`. That stays as it is, with `derivedKey`
+now from §3.1. The routing key comes from the static ML-KEM secrets and gives no forward secrecy of its own; `ssKEM` is
+what changes that. The routing tag, the slot proof and the pair signing key's signature over the ephemeral key are
+unchanged.
+
+---
+
+## 4. Wire changes
+
+### 4.1 The prekey batch
+
+`OccultaBundle.WirePrekey` gains one optional field:
+
+```
+WirePrekey { id, publicKey, kemPublicKey? }   // kemPublicKey: ML-KEM-1024 encapsulation key, 1,568 bytes
+```
+
+- **All or none.** A batch carries `kemPublicKey` on all 15 one-time keys and its `lastResort`, or on none.
+- **Older builds** ignore the unknown key (synthesized `Codable`). A batch without it encodes byte for byte as today,
+  so the existing interop vectors don't change. New vectors cover a batch that carries it.
+- **On accept** (`PrekeyBookkeeper.accept`), a batch is malformed and dropped whole if it is mixed, or if any
+  `kemPublicKey` is not 1,568 bytes or fails `MLKEMKeyCheck.isValidEncapsulationKey1024` (FIPS 203 §7.2). CryptoKit's
+  parser checks only the length (`MLKEMKeyCheck.swift`), so the check belongs where the key arrives, not at first use.
+
+The batch travels where it does today, inside the slot (`RecipientPayload.prekeyBatch`), so an observer sees neither
+the keys nor their count.
+
+**The exchange's first batch** (`PairingOffer`) carries ML-KEM halves when both phones advertise the capability in the
+exchange, the way the `pairing` field advertises pair keys. `RoutingKey.batchDigest` gets a second layout under a new
+domain, `"occulta-pairing-batch-v2"`, used only when the batch carries ML-KEM halves. Each key's `kemPublicKey` follows
+its public key, with a UInt16 length in front. The v1 layout and its vectors are unchanged. The digest is in the
+transcript the comparison words come from, so swapping or stripping an ML-KEM key in the exchange changes the words.
+
+### 4.2 The slot
+
+`OccultaBundle.Recipient` gains one field:
+
+```
+Recipient { secrecyContext, wrappedPayload, routingTag?, kemCiphertext? }   // kemCiphertext: 1,568 bytes
+```
+
+- **Real** in a slot sealed with §3.1.
+- **Filler of the same size in every other slot this build writes:** long-term slots, slots sealed to a key without
+  an ML-KEM half, card slots, and slots to recipients on older builds. A mixed group then doesn't differ by slot, as
+  Bug 196 requires of `routingTag` (its "encoded lengths match" pin).
+- **The filler must look like a ciphertext, not like random bytes.** An ML-KEM ciphertext is compressed coefficients:
+  1,024 values of 11 bits and 256 values of 5 bits. Compressing uniform values mod q = 3,329 into 2¹¹ buckets fills
+  some buckets twice as often as others, so random bytes are statistically distinguishable from a real ciphertext,
+  given enough samples. Proposed filler: draw each coefficient as `Compress_d(x)` for uniform `x` in [0, q) and pack it
+  as FIPS 203 does. A real ciphertext is computationally indistinguishable from that (Module-LWE). It is about twenty
+  lines of pure code in `OccultaFormats`, needs no ML-KEM, and so runs the same on every OS (D-PQ5).
+- **Older builds** ignore the field: every shipped `Recipient` decoder is keyed and drops unknown keys. A test decodes a
+  new slot with the previous release's decoder.
+- **Not in the clear for anything to read before decryption.** The receiver uses it only after it has chosen the
+  derivation from its record (§3.3).
+
+**Rejected: the card bootstrap's layout,** where the ciphertext rides inside `wrappedPayload` under a classical outer
+key (Cards SPEC §4.3). It hides the ciphertext, so filler could be random bytes. But it changes `wrappedPayload`'s
+format, which older builds would fail to parse, so slots to them would need a different shape and padding to match.
+It also costs an extra AEAD layer on every slot. Kept as the alternative in D-PQ4.
+
+### 4.3 AAD
+
+**Unchanged:**
+- **The outer AAD,** `computeAdditionalAuthentication(version:secrecy:) ‖ blind`, and the streamed body's `headerAAD`.
+- **The slot's AAD,** `blind`.
+- **The ephemeral-key signature's payload,** `"occulta-sender-ephemeral-v1" ‖ ephemeralPublicKey`. No signing domain
+  changes.
+
+`kemCiphertext` is bound through the key instead (§3.1, `SHA-256(kemCiphertext)` in `info`). A changed ciphertext
+derives a different key, so the slot doesn't open, and a slot that doesn't open consumes nothing. So a copy of a bundle
+with an altered ciphertext can't use up the prekey the genuine bundle needs, which is the property Bug 181's fix
+established for the header. ML-KEM's implicit rejection returns a pseudo-random secret for a bad ciphertext, not an
+error, so the failure is the same generic AEAD failure as any other slot that isn't ours.
+
+### 4.4 Version bytes
+
+None change. The wire `version` stays `0x04` (inline) or `0x0A` (streamed), and readers keep rejecting everything
+else. The new tier (§7.1) is a capability marker only, like `0x05`–`0x09` and `0x0B`.
+
+---
+
+## 5. Size budget
+
+ML-KEM-1024's public key and ciphertext are each 1,568 bytes. Today's group envelope is JSON in a cleartext TLV
+section, so a `Data` field is base64. A batch is also inside `RecipientPayload`, which is JSON sealed into
+`wrappedPayload`, so it is base64-encoded twice.
+
+### 5.1 Per message
+
+| | Raw | On the wire |
+|---|---|---|
+| `kemCiphertext`, every slot | 1,568 B | ≈ 2.1 KB (base64 plus key) |
+| ML-KEM keys of one batch (15 + last-resort) | 25,088 B | ≈ 33.7 KB in `RecipientPayload`, ≈ 45 KB after the envelope's base64 |
+| One-to-one message, no batch riding | | **+2.1 KB** |
+| One-to-one message, batch riding | | **+47 KB** |
+| 32-member group, no batches | | +67 KB |
+| 32-member group, a batch in every slot (worst case) | | +1.5 MB |
+
+A pending batch rides every message to that contact until they use a key from it (Prekey Continuity §3.3), so a
+contact who doesn't reply sees +47 KB on each message until they do. A batch-carrying slot is ~45 KB larger than one
+without, where today the difference is a couple of kilobytes (D-PQ9). The envelope is capped well above this: the
+streamed reader takes up to 8 MiB of sections (`STREAMING_SPEC.md` §5.2), and a full 32-slot worst case is about
+1.5 MB.
+
+### 5.2 The fixed-size sealed record
+
+The prekey record is padded to a fixed 16 KiB for every contact, so its size says nothing about activity (Bug 161).
+Its worst case is 15,874 bytes today. ML-KEM halves add:
+
+| | Count at the limits | Simulator blob (4,788 B) | macOS blob (1,873 B) |
+|---|---|---|---|
+| Our ML-KEM blobs (`maxOwnKeys`) | 48 | ≈ 230 KB | ≈ 90 KB |
+| Their ML-KEM public keys (2 batches × 15 + last-resort) | 31 × 1,568 B | ≈ 49 KB | ≈ 49 KB |
+| Today's worst case | | 15.9 KB | 15.9 KB |
+| **Worst case** | | **≈ 295 KB** | **≈ 155 KB** |
+
+Notes on the table:
+- **The blob's size depends on the platform** (§6). The iPhone's is not measured yet, and it sets the capacity. The
+  record stays one fixed size for every contact, so the capacity is the worst case for every row.
+- **Proposed rule:** the worst case rounded up to the next 16 KiB, keeping at least 2 KiB to spare. The existing
+  worst-case test enforces it, as it does the 16 KiB today: it builds the record at every limit at once, and the codec
+  throws past capacity, never trims.
+- **Our own ML-KEM public keys aren't stored.** They are derived from the blob when the pending batch is sent, as the
+  P-256 ones are (stage 1). That takes 5–9 ms for 16 keys on the Simulator.
+- **The cost:** at 320 KiB a row, 100 contacts take 32 MB and 1,000 take 320 MB. Every consumption rewrites the row
+  and checkpoints the WAL, so each message opened writes the whole record again (D-PQ1, D-PQ2, D-PQ3).
+
+The limits themselves don't change. A key is one entry with two halves, so `maxOwnKeys`, `maxInboundKeysPerBatch`,
+`maxInboundBatches` and eviction count it once, and evicting or sweeping it removes both halves.
+
+---
+
+## 6. Enclave cost
+
+**Measured 2026-12-03** on a Mac with an Apple M2 Pro.
+- **Simulator:** iPhone 17 Pro, iOS 27.2, five runs. The Simulator uses the Mac's Enclave.
+- **Native:** a macOS command-line build on the same Mac, three runs.
+- **Keys:** `SecureEnclave.MLKEM1024.PrivateKey(accessControl:)`, with the access control of
+  `PostQuantumProvider.generatePersistentKeyPair`.
+
+The Simulator was measured with a temporary test, not committed. Its code is the measurement to add to
+`PrekeyGenerationMeasurementTests` (§12).
+
+| | Simulator | macOS native |
+|---|---|---|
+| 16 Enclave ML-KEM-1024 keys | 7.2–12.9 ms (median 0.44–0.57 ms a key) | 38–42 ms (median 2.4–2.6 ms a key) |
+| 16 Enclave P-256 keys, same runs | 16.7–28.2 ms | 118–153 ms |
+| `dataRepresentation` (the blob) | **4,788 B** | **1,873 B** |
+| Public key from blob, ×16 | 5.2–8.9 ms | 5.3–6.5 ms |
+| Encapsulate (software, the sender), ×16 | 0.5–1.1 ms | 0.5 ms |
+| Decapsulate from blob, ×16 | 6.4–12.2 ms (0.4–0.8 ms each) | ≈ 50 ms (≈ 3 ms each) |
+
+What follows:
+- **Generation.** A batch now makes 16 Enclave keys of each kind. On the Simulator the ML-KEM half costs less than the
+  P-256 half already does, so a batch costs at most about twice today's. A batch is generated on the receive path, on
+  the main actor (Prekey Continuity §4.1). The iPhone 11 is the oldest phone that runs iOS 26. Its number decides
+  whether generation has to move off the main actor, as D4 left open for the P-256 half.
+- **Opening a slot** adds one Enclave decapsulation, under a millisecond on the Simulator. Only a slot naming one of
+  our keys gets that far, and a bundle has at most `Group.slotCount` = 32 slots. So a crafted bundle repeating one of
+  our prekey IDs costs at most 32 decapsulations, as it costs at most 32 ECDHs today.
+- **Sending** adds one software encapsulation per forward-secret slot, about 0.03–0.07 ms each.
+- **Blob size differs by platform**, by 2.5×. It sizes the record (§5.2), so it must come from an iPhone with no real
+  data (`project_phones_hold_real_data`), not from the Simulator.
+
+---
+
+## 7. Negotiation
+
+### 7.1 A new tier
+
+`OccultaBundle.Version.pqForwardSecretCapable`:
+
+| | |
+|---|---|
+| Marker byte (`maxBundleVersion`) | `0x0C` |
+| Wire `version` byte | none: a capability marker only (§4.4) |
+| `minimumAppVersion` | the first release that ships this |
+| Position in `known` | first, above `.pairingCapable` |
+
+The byte tables `wireByte`, `_byteToVersion`, `_versionToByte` and `highestKnownWireByte` are updated together, and
+`everyTierRoundTripsThroughItsMarkerByte` pins them. The tier is keyed on the app version, so the release rule of
+`.bodyDigestCapable` and `.streamedBodyCapable` applies: no build at or above that version may ship without this
+design, TestFlight included.
+
+**We issue ML-KEM halves to a contact only when all three hold:**
+1. this phone has ML-KEM (`PostQuantumProviderFactory.create()` is non-nil);
+2. the contact is recorded at `.pqForwardSecretCapable` or above;
+3. the pairing holds valid exchange ML-KEM secrets.
+
+Otherwise the batch is P-256 only, as today. The rule is evaluated per batch. A batch never mixes the two.
+
+**Why a tier is needed** when the batch already says what its sender supports. An older build ignores `kemPublicKey`
+and seals to the P-256 half the old way. Our record says the key has an ML-KEM half, so under §3.3 that message would
+never open. We must know the contact reads the field before we issue one. The sending side needs no tier: a key with
+`kemPublicKey` is itself the signal.
+
+### 7.2 Older contacts
+
+| | Sender at the tier | Sender older |
+|---|---|---|
+| **Recipient at the tier** | Everything here | We issue no ML-KEM halves to them (rule 2). Their slots use today's derivation. Ours to them carry `kemCiphertext` filler, which they ignore |
+| **Recipient older** | Their batches carry no ML-KEM halves, so we seal as today, with filler in the field | Unchanged |
+
+**The first PQ batch.** A contact's tier is recorded from their first message on the new build. Our next batch to
+them then carries ML-KEM halves. They use keys oldest first, so up to 20 more messages may use classical-only keys
+from their earlier batches before they reach it (D-PQ8).
+
+**A contact who downgrades** after we issued them ML-KEM halves seals to those keys the old way, and the message
+doesn't open. It fails with the generic error. This is D6's situation (Prekey Continuity §5), where the loss was
+accepted for TestFlight and sideload users. Whether that acceptance extends here is D-PQ6.
+
+### 7.3 Introduction cards
+
+Bootstrap slots are unchanged. Carol's are sealed to Bob's card key, and Bob's to the batch in Carol's introduction,
+which stays P-256 only. Card peers are all on 2.0.0 or later, so they reach the tier like anyone else. Once out of
+bootstrap they get ML-KEM halves by §7.1's rule: card redemption gives the pairing its exchange ML-KEM secrets. Card
+slots carry the `kemCiphertext` field (filler during bootstrap) so that they don't stand out by its absence.
+
+### 7.4 iOS below 26
+
+A phone below iOS 26 has no ML-KEM. It never holds exchange ML-KEM secrets either, since the exchange needs ML-KEM on
+both phones. So:
+- **As a recipient,** it issues P-256-only batches (rule 1).
+- **As a sender,** it holds no keys with ML-KEM halves (rule 3, on the other phone).
+- **Its slots carry `kemCiphertext` filler like everyone's.** That is why the filler must not need ML-KEM (§4.2).
+- **After the phone reaches iOS 26,** a pairing gets ML-KEM halves only once it has exchange ML-KEM secrets, which
+  today means a new in-person exchange. Nothing else about such phones changes here.
+
+---
+
+## 8. Pair keys, the routing key and last-resort keys
+
+- **Pair-key pairings.** See §3.4 for the slot key and §4.1 for the exchange's first batch and its digest.
+  `PrekeyBookkeeper.startPairing` drops the old peer's inbound keys, ML-KEM halves included. Our own retired batches
+  keep both halves until the sweep, so messages the old phone sealed before the re-pair still open.
+- **The routing key** is unchanged in derivation and use. It binds a slot to a pairing, while `ssKEM` gives each
+  message its forward secrecy. The routing key alone, from a seized phone, opens nothing sealed with §3.1.
+- **Last-resort keys** get an ML-KEM half, generated with their batch. Several messages may be sealed to one, which an
+  IND-CCA2 KEM allows: each message has its own ciphertext and its own secret. The rest is as Prekey Continuity §3.1
+  has it:
+  - **The derived `prekeyID`** is still `HMAC(lastResortID, ephemeralPublicKey)`, so receive-side matching stays one
+    HMAC per candidate, with no Enclave work.
+  - **Deletion.** The half is deleted with its batch, 30 days after retirement (D1). Until then, the messages sealed to
+    it have post-quantum forward secrecy only from that deletion, as their P-256 forward secrecy does.
+  - **Unchanged:** replay behaviour (D5), and that piece operations and manifests never ride a last-resort slot.
+- **Long-term slots** have no prekey, so no KEM half. They keep the static ML-KEM secrets and carry `kemCiphertext`
+  filler.
+- **Identity challenges** go through the same slot path (§3.4 of Prekey Continuity), so a challenge on a one-time or
+  last-resort key gets the same protection as a message.
+
+---
+
+## 9. Migration
+
+No message may become unopenable, and nothing already stored changes meaning.
+
+1. **Existing batches stay valid.** Keys without an ML-KEM half, ours and theirs, keep today's derivation (§3.3). They
+   are used up, retired and swept as today. A record holds old and new keys side by side through the transition.
+2. **The record format.**
+   - **Codec.** `PrekeyRecordCodec` gets format version 3. `OwnKey` gains `kemBlob: Data?` and `InboundKey` gains
+     `kemPublicKey: Data?`. They are optional, so a version-2 payload decodes unchanged.
+   - **Reading.** The codec reads both versions. Version 2 is read only by the migration pass, which re-encodes it.
+   - **Capacity.** It grows to §5.2's figure.
+3. **One pass over every contact row at launch.** It runs in the launch migrations, as `migratePrekeyRecords` does, and
+   rewrites every record at the new capacity: live rows, soft-deleted rows (with filler, by the same rules) and empty
+   ones.
+   - **Why not lazily.** A row's size is visible without a key, so converting rows as they are opened would leave the
+     contacts not visible at the current depth as the 16 KiB rows. Stage 1 rejected lazy migration for the same reason.
+   - **Ordering.** The pass has to land before the first version-3 write. A crash midway leaves rows of both sizes
+     until the next launch finishes them.
+4. **Contact creation and deletion** write the empty or filler record at the new capacity (Bug 161's rule).
+5. **New batches** follow §7.1 from the first launch after the pass.
+6. **Downgrade.** An older build expects 16 KiB, reads the new record as malformed, and treats it as unreadable. The
+   keys held from that contact, and the messages sealed to ours, are lost until the next long-term message. Bug 168's
+   mechanism deletes prekey records on a downgrade anyway, and D6 accepted that for TestFlight and sideload users.
+   This adds no new kind of loss, but D-PQ6 asks whether the acceptance covers it.
+
+**Tests for the migration** are in §12.
+
+---
+
+## 10. Depth and forensic constraints
+
+Nothing here may differ in size, presence or timing with the Secure Mode depth.
+
+**At rest**
+- **Every contact's record is the same fixed size, at every depth.** That holds whether or not it holds ML-KEM halves,
+  and whether or not the contact is at the tier or on iOS 26. Whether the size also depends on this phone's own OS is
+  D-PQ3.
+- **No keychain item.** CryptoKit Enclave ML-KEM keys create none. A test asserts it, with a positive control, as D9's
+  test does for P-256.
+- **Deletion is a row write,** scrubbed by `secure_delete` and the WAL checkpoint, as for the P-256 blob. Both halves
+  go in the same write. No new store, file, `UserDefaults` key or log line, and no `debugPrint` of a KEM secret,
+  ciphertext or blob, even under `#if DEBUG`.
+
+**On the wire**
+- **Every slot this build writes carries `kemCiphertext`** at 1,568 bytes, whatever its key path, its recipient's
+  tier, the sender's OS and the depth. The filler is ciphertext-shaped (§4.2).
+- **A batch's size** depends on whether it carries ML-KEM halves: on the pairing and the tier, never on the depth. Its
+  key count is already fixed at 15 + 1.
+
+**Processing**
+- **Generation runs on receipt for any contact the message routes to,** at every depth, as batch generation does
+  today. It must not be skipped, shortened or deferred at a duress depth. The extra Enclave time is then the same at
+  every depth.
+- **The receive steps are the same at every depth:** choosing the derivation from the record, decapsulating and
+  consuming. The depth gate stays where it is, in `buildOwnedBasket`, after all of them.
+
+**The compose indicator**, if it gains a post-quantum state (D-PQ10), must not depend on depth, as Prekey Continuity
+§7 requires of the indicator now.
+
+---
+
+## 11. Crypto review (`CRYPTO_REVIEW_CHECKLIST.md`)
+
+The block to commit at the decision point is **"PQ Forward-Secret Slot Path (v3)"**, above the new combiner. It
+records the content below.
+
+### 1. Key ownership map
+
+- **Our prekey's ML-KEM half.**
+  - *Custody:* `SecureEnclave.MLKEM1024.PrivateKey`, in the Enclave. Its wrapped `dataRepresentation` sits in the
+    contact's sealed record, next to the P-256 half.
+  - *Tag:* none, since no keychain item exists. Not extractable: the blob is usable only by this phone's Enclave.
+  - *Public half:* sent inside a sealed batch, never stored on our side.
+  - *Key material shared between contacts:* **no**. One key per prekey, per batch, per contact.
+- **Their ML-KEM public keys.** Stored in our sealed record and used to encapsulate. Not secret.
+- **`ssKEM`.** Ephemeral, in memory, on both sides, for one derivation.
+- **The exchange's ML-KEM secrets.** Software, sealed under the local DB key, as today. Key material shared between
+  contacts: no (per pairing).
+- **The ephemeral P-256 key.** In memory, as today.
+
+### 2. Consumption events
+
+- **What is one-time:** a one-time prekey, both halves. The use that opens its slot consumes it.
+- **When:** at the same moment as today, in the same record write. That is after the slot opens and the body digest
+  matches, and before anything that can still reject the bundle (Bugs 165 and 181). It is never deferred.
+  - Failure paths delete what success paths delete, since consumption follows the slot opening, not the bundle being
+    accepted.
+  - A slot that doesn't open consumes nothing, including one with an altered `kemCiphertext`.
+- **Buffers.** `ssKEM` and the IKM are `Data` in `deriveInboundKey` and `deriveOutboundKey`. Those functions own
+  zeroing them, as they own the ECDH output today.
+- **Idempotent and one-way.** A second delivery finds no key and doesn't open.
+- **Re-derivable:** no. Once both halves are deleted, the slot's key can't be derived again.
+- **Last-resort keys** are not consumed by use. They are deleted with their batch, as in Prekey Continuity §3.1.
+
+### 3. Multi-party trace
+
+Example: Alice sends to the group {Bob, Carol}. She holds Bob's one-time key B₇ (P-256 + ML-KEM) and, Carol's one-time
+keys being used up, Carol's last-resort key C_LR (with an ML-KEM half).
+
+1. **Bob's slot.** Fresh ephemeral e₁. `(ss₁, ct₁) = Encaps(B₇.kem)`, and the key comes from §3.1 with Bob's static
+   secrets. Bob decapsulates with B₇'s blob, opens his slot, and deletes both halves of B₇.
+2. **Carol's slot.** Fresh e₂. `(ss₂, ct₂) = Encaps(C_LR.kem)`, and the key comes from §3.1 with Carol's static
+   secrets. Carol matches the derived ID by HMAC, decapsulates and opens. C_LR stays.
+3. **What differs between the slots:** the ephemeral keys, the ciphertexts, the KEM secrets, the prekeys and the
+   static secrets.
+4. **What one recipient learns of another:** Bob sees that Carol's slot exists, and its size, which is the same as
+   his. Opening it would need C_LR's two private halves or Carol's static secrets. He has neither.
+5. **No two parties ever hold the same secret material.** ML-KEM halves are per contact and per batch, never pooled
+   (the checklist's §3 rule, "per-device pools are never shared").
+6. **Malformed input is rejected, not repaired:**
+   - a mixed batch;
+   - a `kemPublicKey` that fails the length or modulus check;
+   - a slot sealed the old way to a key that has an ML-KEM half.
+
+### 4. Security property verification
+
+**4.1 Property.** A slot sealed with §3.1 to one of our one-time prekeys can't be opened once both halves of that
+prekey are deleted from our record, by an adversary who holds:
+- the bundle;
+- the pairing's exchange ML-KEM secrets;
+- both phones' long-term and pair keys;
+- a quantum computer.
+
+This assumes ML-KEM-1024 is IND-CCA2 and that an older copy of the blob is unusable. For the second assumption, see
+D9's finding 2: an image taken before the message was opened, plus the phone later, defeats any storage choice.
+
+**4.2 Attacker bound.** Computational. The key is HKDF over `ecdh ‖ ssKEM ‖ s₁ ‖ s₂`, so it is secure if any one of
+these three stays secret:
+- `ecdh`: CDH on P-256, which falls to a quantum computer;
+- `ssKEM`: ML-KEM-1024, Module-LWE;
+- `s₁ ‖ s₂`: ML-KEM-1024, but lost when a phone is seized.
+
+Against the §1 adversary only `ssKEM` stands, and its private key is gone.
+
+**4.3 Domain separation.**
+- **New HKDF info string** (§3.1), distinct from every existing one.
+- **New batch-digest domain,** `occulta-pairing-batch-v2`, with every variable part length-prefixed. v1 is unchanged.
+- **No signing domain, prefix or signed payload changes.**
+- **The IKM is fixed-length parts only,** so there is no concatenation ambiguity.
+- **`kemCiphertext` is bound by `SHA-256` in `info`.** It is not signed and needs no domain of its own.
+- **The ML-KEM public key has a field of its own.** It can never stand in for a P-256 or identity key: the lengths
+  differ, and it is checked on arrival.
+
+**4.4 Harvest-now posture.** What an observer records:
+- the ephemeral P-256 key;
+- `prekeyID`;
+- `kemCiphertext`;
+- the sealed slot and body.
+
+The ML-KEM public keys are never visible, since they travel inside sealed batches. Against a pure recorder with a
+quantum computer, the static secrets and `ssKEM` both protect, where today only the static secrets do. Against a
+recorder who later seizes a phone, `ssKEM` protects every message whose prekey was consumed. This path is in scope for
+hybrid PQ (`#23`). It is the forward-secret half of it.
+
+**4.5 Access control.** Both halves are created with:
+
+```swift
+SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage], &error)
+```
+
+- **The P-256 half:** `PrekeySecretsManager`.
+- **The ML-KEM half:** `PostQuantumProvider.generatePersistentKeyPair`, which has the same flags.
+- **No biometry,** so neither is invalidated by biometric re-enrolment, and no `LAContext` is involved.
+- **Usable whenever the phone is unlocked.** Someone holding the unlocked phone can decapsulate any key not yet
+  consumed, which means opening unopened messages, exactly as with the P-256 half today.
+
+**4.6 Prekey public keys.**
+- **One-time use:** enforced. Both private halves are deleted on a successful open.
+- **Pools:** per device and per contact (§3).
+- **Exhaustion** falls to the last-resort key, which has its own ML-KEM half, then to the long-term key. Never to
+  plaintext.
+- **No position substitution.** A KEM public key is never taken for a P-256 or identity key (4.3).
+
+**4.7 Not achieved.**
+- **Post-compromise security.** A seized phone's static secrets, plus an active adversary, allow impersonation from
+  then on.
+- **Post-quantum sender authentication.** The ephemeral-key signature is ECDSA. A quantum adversary can forge it, and
+  is stopped only by the static secrets in the key (§3.2), which a seized phone gives up.
+- **Messages sealed to a last-resort key:** post-quantum forward secrecy only from that key's deletion, 30 days after
+  its batch retires. Indefinitely without a reply.
+- **Unopened messages:** openable with the unlocked phone until opened or swept. No quantum computer is needed.
+- **Long-term slots:** no forward secrecy of either kind. Post-quantum protection comes only from the static secrets.
+- **Pairings outside §7.1's rule** keep today's properties, and so do keys issued before the contact reached the tier.
+  That covers contacts below the tier, pairings without exchange ML-KEM secrets, phones below iOS 26, and card
+  bootstrap slots.
+- **Replay resistance** for last-resort bundles: unchanged (D5).
+- **Hiding batch presence by size:** not addressed (D-PQ9).
+- **An image taken before opening, plus the phone later:** no storage choice defends this (D9, finding 2).
+
+### 5. Layer boundary check
+
+- **The combiner:** `Data` in, `SymmetricKey` out. It is pure, in `OccultaFormats` or beside
+  `forwardSecretSessionKey`, with no SwiftData, no UI and no `KeyManagerProtocol` calls.
+- **The filler sampler and the batch-digest v2:** pure, in `OccultaFormats`.
+- **Enclave access** goes through `PostQuantumProvider` (`generatePersistentKeyPair`, `decapsulate(ciphertext:keyBlob:)`,
+  `publicKey(forKeyBlob:)`, all of which exist), called from `PrekeySecretsManager`, never from feature code.
+- **Without an Enclave,** tests run on the Debug-only `InMemoryPostQuantumProvider`, whose blob is the key's seed, and
+  `TestKeyManager`.
+- **Enclave-only tests** are gated with `.enabled(if: secureEnclaveAvailable())` (§12).
+
+---
+
+## 12. Test plan
+
+### Pure (`OccultaFormats` / `OccultaTests`, run on CI)
+
+- **Combiner.**
+  - Known-answer vectors pinned in `InteropVectors.json`.
+  - Changing any one of these changes the key: `ecdh`, `ssKEM`, either static secret, the salt, or one bit of
+    `kemCiphertext`.
+  - Swapping `s₁` and `s₂` doesn't change it.
+  - The key differs from `forwardSecretSessionKey`'s for the same `ecdh` and statics.
+- **Filler.**
+  - It is 1,568 bytes.
+  - Its 11- and 5-bit coefficient histograms match those of CryptoKit ciphertexts, by a chi-square test on iOS 26.
+  - Positive control: random bytes fail the same test, so its passing means something.
+  - Two fillers never repeat.
+- **Wire.**
+  - A `WirePrekey` with `kemPublicKey` round-trips.
+  - A batch without it encodes byte for byte as before, so every existing vector passes unchanged.
+  - New vectors cover a batch with halves and a `Recipient` with `kemCiphertext`.
+  - The previous release's `Recipient` decoder reads a new slot.
+- **Batch digest.** v1 vectors are unchanged and v2 vectors are new. Stripping one `kemPublicKey`, or swapping two,
+  changes the digest.
+- **Bookkeeper.**
+  - It refuses these batches whole: a mixed batch, a 1,567- or 1,569-byte key, a key failing the modulus check, and a
+    last-resort key without a half in a batch with halves.
+  - Consumption, eviction, the sweep and `startPairing` each remove both halves.
+  - Counts treat a two-half key as one.
+- **Codec.**
+  - The empty record encodes to exactly the new capacity.
+  - So does the record at every limit at once, with at least 2 KiB to spare, using the iPhone blob size.
+  - Version 2 records decode.
+  - It throws past capacity.
+- **Issuance rule.** Halves are issued only with ML-KEM, the tier and static secrets all present. A batch is never
+  mixed.
+
+### App, with software keys (run on CI)
+
+- **Opening.**
+  - A §3.1 slot opens.
+  - The same slot fails the old derivation, and a slot sealed the old way to a two-half key fails the new one. There is
+    no fallback.
+  - A slot with an altered `kemCiphertext` doesn't open and consumes nothing, and the genuine copy still opens after it.
+- **Slot sizes.** Encoded lengths match across a §3.1 slot, a classical-key slot, a long-term slot, a slot to an
+  older-tier recipient, and a card slot. Pinned like Bug 196's test.
+- **Last-resort.**
+  - It opens repeatedly, with a different ciphertext each time.
+  - The derived ID's behaviour is unchanged.
+  - After retirement plus 30 days both halves are gone, and a late message fails with the generic error.
+- **Transition.**
+  - A record holding keys with and without halves opens messages to both.
+  - The first batch after the tier is recorded carries halves.
+- **Older contacts.** Every cell of §7.2's table. No halves are issued to a contact below the tier, and bundles in both
+  directions open.
+- **Migration pass.**
+  - After it, every row is at the new capacity, whatever state it started in: live, soft-deleted, empty or
+    unreadable.
+  - A message sealed before the pass to an old key opens after it.
+  - A second launch rewrites nothing.
+- **Pairing exchange.** A first batch with halves installs. A swapped half in the exchange makes the words differ.
+- **Depth.** At every depth, the receive path runs the same steps, generates the same batch and writes records of the
+  same size. The indicator (if D-PQ10 adds a state) resolves the same.
+- **The §1 adversary, simulated.**
+  - The test hands an "attacker" the recorded bundle, the static secrets, both long-term keys and the classical `ecdh`
+    (as if P-256 were broken), but not `ssKEM`. After the open deletes the halves, the attacker can't derive the slot
+    key.
+  - Positive control: with `ssKEM` it can.
+
+### Enclave-gated (`.enabled(if: secureEnclaveAvailable())`)
+
+- **No keychain item.** A CryptoKit Enclave ML-KEM key leaves none, checked against a positive control.
+- **Two-phone conversations.** `PrekeyConversationTests` extended with real Enclave halves:
+  - alternating, bursts, one way, one message in seven lost, and out of order;
+  - 100 or more keys each way;
+  - every message opens, and both records stay within capacity after every step.
+- **Measurement.** `PrekeyGenerationMeasurementTests` gains the ML-KEM rows of §6 and attaches the blob size. Run it on
+  an iPhone that holds no real data, the oldest available on iOS 26, to set §5.2's capacity and settle D-PQ1.
+
+---
+
+## 13. Open decisions
+
+Each one is **open, needs a decision**. Nothing below is accepted.
+
+| # | Decision | Notes |
+|---|---|---|
+| D-PQ1 | **The record's capacity.** | Set by the iPhone's ML-KEM blob size: ≈ 155 KB worst case at the macOS size, ≈ 295 KB at the Simulator's (§5.2), against 16 KiB today, for every contact. Needs the iPhone measurement (§12). It also sets the write cost of every message opened. |
+| D-PQ2 | **Enclave ML-KEM blobs, or a software ML-KEM seed wrapped by the prekey's own Enclave P-256 half.** | The second stores about 160 bytes a key instead of 1.9–4.8 KB, so the own-key side of the record drops from 90–230 KB to under 8 KB. The wrapping key would come from an ECDH between the Enclave key and a random point stored with it, never the generator (Bug 171). Using a stolen copy still needs this phone's Enclave, but the private key is in app memory while it decapsulates. Like D9's software fallback, it needs the owner's explicit, dated sign-off. |
+| D-PQ3 | **Whether the record grows on every phone, or only on phones with ML-KEM.** | Growing on every phone is simpler: every row is the same size on every OS. Growing only on ML-KEM phones saves the space below iOS 26, and the size then says what the OS version already says. But a phone that later updates to iOS 26 needs a second migration pass. |
+| D-PQ4 | **Where the ciphertext travels.** | Proposed: a cleartext `Recipient` field with ciphertext-shaped filler (§4.2). Alternative: inside `wrappedPayload` under a classical outer layer, as card bootstrap slots do. That hides it and allows random filler, but changes the slot format for older builds. |
+| D-PQ5 | **The filler's source.** | Proposed: the pure coefficient sampler, the same on every OS. Alternative: encapsulate to a throwaway software key. That gives a real ciphertext, but is iOS 26 only, so phones below it would need the sampler anyway. |
+| D-PQ6 | **A contact who downgrades after receiving ML-KEM halves.** | Their messages to those keys fail. The options are to extend D6's acceptance (TestFlight and sideload only), or to let the receiver also try the old derivation for a two-half key. That opens such messages without PQ forward secrecy and gives up §3.3's single-derivation rule. An attacker can't use it to read anything, since the slot still needs the sender's keys, but it lets a sender silently skip the KEM. |
+| D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Proposed yes (§3.2). They are the only post-quantum authentication of the pairing, and a second PQ secret. Dropping them would let the PQ-FS path work for a pairing without them, but §7.1 never issues halves to such a pairing. |
+| D-PQ8 | **How fast a pair moves to PQ keys.** | Wait for the next refill, or generate a PQ batch as soon as the tier is first recorded. Either way, oldest-first leaves up to 20 classical keys to use first. Taking the PQ keys first would break the retirement rule of Prekey Continuity §3.1. |
+| D-PQ9 | **Batch-carrying slots grow by about 45 KB.** | Today they are only slightly larger than other slots, and this design widens the difference, without depending on depth. The options: leave it; carry ML-KEM keys outside JSON, to avoid the double base64, which is a wire change of its own; or pad every slot to batch size, which is about 45 KB a slot. |
+| D-PQ10 | **The compose indicator.** | Whether it shows post-quantum forward secrecy (v2.0.0 step 7), and the wording. It must not depend on depth, and must claim no more than §11 4.7 allows. |
+| D-PQ11 | **Card bootstrap.** | Keep Carol's introduction batch P-256 only (§7.3), or give it ML-KEM halves, which would put a second ciphertext into Bob's bootstrap slots. |
+| D-PQ12 | **Release and tier number.** | Which release carries `.pqForwardSecretCapable` (`0x0C`). It is keyed on the app version, so every build at or above that version must ship with this design (§7.1). |

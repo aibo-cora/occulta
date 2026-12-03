@@ -2,7 +2,7 @@
 
 An **OccultaBundle** is the encrypted container used to send any data between two Occulta contacts — messages, vault shards, prekey material, and identity challenges. Every bundle is addressed to a single recipient and can only be opened by the device that holds the matching private key.
 
-**Related:** `Docs/Features/Bundle/SPEC.md` (v4 wire format, byte for byte). `Docs/Features/Prekey Continuity/DESIGN.md` (proposed: when each mode is used, and replacing the long-term fallback between current builds). Known bugs are listed at the end of this document.
+**Related:** `Docs/Features/Bundle/SPEC.md` (v4 wire format, byte for byte). `Docs/Features/Prekey Continuity/DESIGN.md` (proposed: when each mode is used, and replacing the long-term fallback between current builds). `PQ_FORWARD_SECRECY.md` (proposed: an ML-KEM-1024 key on every prekey, so forward secrecy also holds against a quantum computer). Known bugs are listed at the end of this document.
 
 ---
 
@@ -101,6 +101,8 @@ In `forwardSecret` and `forwardSecretNoPQ` modes, the ephemeral private key and 
 "Harvest now, decrypt later" is an attack where a passive observer records encrypted traffic today and decrypts it once a quantum computer is available. Bundles in `forwardSecret` and `longTermFallback` modes fold ML-KEM (a NIST-standardised post-quantum key encapsulation mechanism) shared secrets into the session key alongside ECDH. Breaking the session key requires breaking both the classical and quantum-resistant components — a quantum computer alone is not enough.
 
 The ML-KEM secrets come from the original UWB proximity exchange. They are device-bound, never transmitted after the exchange, and encrypted at rest under the local DB key.
+
+Because they last as long as the pairing, forward secrecy itself is classical: someone who records bundles, later takes those secrets from a phone, and has a quantum computer can recover the ECDH part too. `PQ_FORWARD_SECRECY.md` proposes closing this with an ML-KEM-1024 key on every one-time and last-resort prekey, encapsulated to per message and deleted with the prekey.
 
 ### Sender Anonymity
 
