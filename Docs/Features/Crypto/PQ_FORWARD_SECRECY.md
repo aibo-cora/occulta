@@ -1,7 +1,7 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Designed 2026-12-03, every decision in §13 made by the owner the same day. No code yet. One question
-outside this design stays **open, needs a decision** (§13).
+**Status:** Built, stages 1 to 6 (commit IDs in §14). Device timing on an iPhone 11 is pending (stage 7). Release: to be
+chosen by the owner. One question outside this design stays **open, needs a decision** (§13).
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
 - `Docs/Features/Bundle/SPEC.md` and `STREAMING_SPEC.md`: the wire format this changes.
@@ -725,6 +725,12 @@ SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnloc
 
 ## 12. Test plan
 
+**Built.** The "Pure" items are in `PQForwardSecrecyPureTests` (stage 1) and `PQRecordFormatTests` (stage 2); the "App" items
+in `PQReceivePathTests` (stage 4), `PQSendPathTests`, `PQSendSealingTests` and the exchange tests at the end of
+`ExchangeManagerCommitmentTests` (stage 5), and `PQIndicatorTests` (stage 6); the Enclave-gated items in
+`PQPrekeyKEMHalfTests` and `PrekeyGenerationMeasurementTests` (stage 3) and the Enclave suites of stages 4 and 5. The
+iPhone 11 measurement is still to run.
+
 ### Pure (`OccultaFormats` / `OccultaTests`, run on CI)
 
 - **Combiner.**
@@ -881,6 +887,8 @@ run, on a phone they name.
 
 ### Stage 1 — Pure primitives (no behaviour change)
 
+**Done** (c2eafd15, 3a7d6111).
+
 - **The combiner** (§3.1): `Data` in, `SymmetricKey` out, with its info string. Beside `forwardSecretSessionKey` or in
   `OccultaFormats`.
 - **The seed wrap's pure half** (§3.5): HKDF and AES-GCM over an ECDH output passed in as `Data`; refuses `R` equal to
@@ -898,6 +906,8 @@ run, on a phone they name.
 
 ### Stage 2 — The record format and the migration pass (no wire change)
 
+**Done** (3edec1ff).
+
 - **`PrekeyRecordCodec` version 3** (§9): `OwnKey.kemSealedSeed?`, `InboundKey.kemPublicKey?`, capacity **80 KiB**
   (D-PQ1), on every phone (D-PQ3). Reads version 2.
 - **The launch pass** (§9, step 3): rewrites every contact row at the new capacity, live, soft-deleted and empty, in
@@ -912,6 +922,8 @@ run, on a phone they name.
   (crash) is finished at the next launch; unreadable rows behave as today. Downgrade: D-PQ13.
 
 ### Stage 3 — Generating ML-KEM halves, and performance timing
+
+**Done** (841eb46b, 03d04ff7, 378dbd51).
 
 - **`PrekeySecretsManager`** makes a batch's ML-KEM halves (§3.5): software `MLKEM1024` key from a 64-byte seed,
   the wrap via one ECDH between the prekey's P-256 half and a fresh `R`, stored beside the P-256 blob. It derives the
@@ -930,6 +942,8 @@ run, on a phone they name.
 
 ### Stage 4 — The receive path
 
+**Done** (29bd3606).
+
 - **§3.3's choice** in `deriveInboundKey` and the group open path: from the record and the slot's field, one
   derivation, none for a wrong-length field. Unwrap and decapsulate through `PrekeySecretsManager`; the combiner;
   `RoutingKey.bind` for pair-key pairings (§3.4); last-resort keys (§8); `K_inner` Bob → Carol for cards (§7.3).
@@ -939,6 +953,8 @@ run, on a phone they name.
 - Safe alone: no one holds our halves yet, so only today's derivation is reached in the field.
 
 ### Stage 5 — The send path and issuance
+
+**Done** (0fa91da8, 921a9adb).
 
 - **Sealing** (§3.3 sender rule): a key with `kemPublicKey` is sealed with §3.1, never the old way; a sender without
   a provider or static secrets skips such keys. **Every slot writes `kemCiphertext`,** real or filler, on every path:
@@ -953,11 +969,15 @@ run, on a phone they name.
 
 ### Stage 6 — The compose indicator
 
+**Done** (36217df9).
+
 - **`SecrecyIndicator`** gets §7.5's mark, label and sentences, from `ContactManager.nextSendSecrecy(for:)` making the
   same choice as the send.
 - **Tests:** §12's "Indicator mark" and depth items.
 
 ### Stage 7 — Device timing and the release gate
+
+**Partly done.** The crypto review block, the docs and the full suite are done; the device timing and the release choice are the owner's.
 
 - **The owner** runs `PrekeyGenerationMeasurementTests` on an iPhone 11 on iOS 26 that holds no real data, and the
   numbers go in §6 beside the Simulator's. They decide whether batch generation leaves the main actor (§6, D4).

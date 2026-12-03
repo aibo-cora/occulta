@@ -2,7 +2,7 @@
 
 An **OccultaBundle** is the encrypted container used to send any data between two Occulta contacts — messages, vault shards, prekey material, and identity challenges. Every bundle is addressed to a single recipient and can only be opened by the device that holds the matching private key.
 
-**Related:** `Docs/Features/Bundle/SPEC.md` (v4 wire format, byte for byte). `Docs/Features/Prekey Continuity/DESIGN.md` (proposed: when each mode is used, and replacing the long-term fallback between current builds). `PQ_FORWARD_SECRECY.md` (designed 2026-12-03, not built: an ML-KEM-1024 key on every prekey, so forward secrecy also holds against a quantum computer). Known bugs are listed at the end of this document.
+**Related:** `Docs/Features/Bundle/SPEC.md` (v4 wire format, byte for byte). `Docs/Features/Prekey Continuity/DESIGN.md` (proposed: when each mode is used, and replacing the long-term fallback between current builds). `PQ_FORWARD_SECRECY.md` (built: an ML-KEM-1024 key on every prekey, so forward secrecy also holds against a quantum computer). Known bugs are listed at the end of this document.
 
 ---
 
@@ -70,6 +70,8 @@ The prekey is consumed after opening — it cannot be reused. Even if an attacke
 
 The ML-KEM component means the session key is also resistant to quantum computers (harvest-now-decrypt-later attacks).
 
+When the recipient's prekey also carries an ML-KEM-1024 key of its own, the session key depends on one more secret: the sender encapsulates to that key for each message, and the recipient deletes it with the prekey. The mode value is unchanged. See *Post-Quantum Resistance* below.
+
 ### Forward Secret, Classical (`forwardSecretNoPQ`)
 
 Same as above but without ML-KEM. Used when the recipient's quantum key material is unavailable (not yet exchanged, or damaged). The ephemeral + prekey path still provides full forward secrecy against classical attackers. Old builds that receive this mode see an explicit "unsupported" error rather than a cryptic failure.
@@ -102,7 +104,7 @@ In `forwardSecret` and `forwardSecretNoPQ` modes, the ephemeral private key and 
 
 The ML-KEM secrets come from the original UWB proximity exchange. They are device-bound, never transmitted after the exchange, and encrypted at rest under the local DB key.
 
-Because they last as long as the pairing, forward secrecy itself is classical: someone who records bundles, later takes those secrets from a phone, and has a quantum computer can recover the ECDH part too. `PQ_FORWARD_SECRECY.md` designs closing this with an ML-KEM-1024 key on every one-time and last-resort prekey, encapsulated to per message and deleted with the prekey.
+Those secrets last as long as the pairing, so on their own they leave the forward secrecy of a message classical: someone who records bundles, later takes those secrets from a phone, and has a quantum computer could recover the ECDH part too. A prekey that carries an ML-KEM-1024 key of its own closes this. The sender encapsulates to that key for each message and the session key depends on the result, and the key is deleted with the prekey, so a message opened and deleted stays closed even to a quantum computer. This holds for a prekey issued with such a key to a pairing that holds the exchange's ML-KEM secrets, on builds that support it. A message to any other prekey keeps the properties described above. See `PQ_FORWARD_SECRECY.md`.
 
 ### Sender Anonymity
 
