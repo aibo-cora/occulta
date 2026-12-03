@@ -63,9 +63,11 @@ struct ContactListFilter {
             .map { Entry(contact: $0, givenName: $0.givenName.decrypt(using: self.key), familyName: $0.familyName.decrypt(using: self.key)) }
 
         let matching = self.search.isEmpty ? visible : visible.filter {
-            $0.givenName.localizedStandardContains(self.search)
-            || $0.familyName.localizedStandardContains(self.search)
-            || $0.contact.organizationName.decrypt(using: self.key).localizedStandardContains(self.search)
+            Self.matches(
+                self.search,
+                given: $0.givenName, family: $0.familyName,
+                organization: $0.contact.organizationName.decrypt(using: self.key)
+            )
         }
 
         let shown = matching.sorted {
@@ -75,6 +77,20 @@ struct ContactListFilter {
         }
 
         return Listing(visible: visible, shown: shown)
+    }
+
+    /// The one search rule for a contact: the given and family names and the organization. The organization is read
+    /// only when neither name matched, as the list read it, because opening it costs a decryption.
+    static func matches(_ search: String, given: String, family: String, organization: @autoclosure () -> String) -> Bool {
+        search.isEmpty
+            || given.localizedStandardContains(search)
+            || family.localizedStandardContains(search)
+            || organization().localizedStandardContains(search)
+    }
+
+    /// The one search rule for a group: its name.
+    static func matches(_ search: String, name: String) -> Bool {
+        search.isEmpty || name.localizedStandardContains(search)
     }
 
     /// The status and card of each contact, keyed by identifier. The status opens the key owner hash and, with
@@ -91,7 +107,7 @@ struct ContactListFilter {
         let named = groups.map { (group: $0, name: $0.readName(using: self.key) ?? "") }
 
         return named
-            .filter { self.search.isEmpty || $0.name.localizedStandardContains(self.search) }
+            .filter { Self.matches(self.search, name: $0.name) }
             .sorted { $0.name < $1.name }
             .map(\.group)
     }

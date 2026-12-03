@@ -26,6 +26,8 @@ struct ShareRecipientPicker: View {
 
     @State private var searchText = ""
 
+    @AppStorage("showFingerprints") private var showFingerprints = false
+
     @Environment(Manager.Security.self) private var security
     @Environment(\.modelContext) private var modelContext
 
@@ -40,14 +42,13 @@ struct ShareRecipientPicker: View {
         let inputs = ShareRecipientsModel.Inputs(
             contactIdentifiers: self.contacts.map(\.identifier),
             groupIDs: self.groups.map(\.persistentModelID),
-            depth: self.security.currentDepth,
-            search: self.searchText
+            depth: self.security.currentDepth
         )
 
         NavigationStack {
             List {
                 if let recipients = self.model.recipients {
-                    self.sections(recipients)
+                    self.sections(recipients.matching(self.searchText))
                 } else {
                     ProgressView()
                         .frame(maxWidth: .infinity)
@@ -136,7 +137,7 @@ struct ShareRecipientPicker: View {
             Button {
                 self.onSelect(.contact(choice.identifier))
             } label: {
-                ContactChoiceRow(choice: choice)
+                ContactChoiceRow(choice: choice, showFingerprint: self.showFingerprints)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

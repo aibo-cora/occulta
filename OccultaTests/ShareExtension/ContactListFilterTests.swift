@@ -256,7 +256,6 @@ struct ContactStatusUnderKeyTests {
     /// What the contacts tab and the share picker both draw their sections from.
     @Test func reads_matchPerCallStatus_keyedByIdentifier() throws {
         let ours = try Manager.Ambient.keyManager.retrieveIdentity().sha256
-        let key  = try #require(try Manager.Ambient.keyManager.createHybridLocalEncryptionKey())
         let contacts = [
             try self.contact(ownerHash: nil),
             try self.contact(ownerHash: ours),

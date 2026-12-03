@@ -25,7 +25,12 @@ struct ShareRecipients {
         let identifier: String
         let givenName: String
         let familyName: String
+        /// Opened for the search, which matches it, and not drawn.
+        let organization: String
         let status: VerificationStatus
+        /// What a row shows under the name when the person has turned fingerprints on, to tell contacts of the
+        /// same name apart. Nil when the contact has no key yet.
+        let fingerprint: String?
         /// The thumbnail, else the full picture, already opened. The picker draws it at 44 pt.
         let avatar: Data?
 
@@ -36,6 +41,8 @@ struct ShareRecipients {
         /// What `ShareRecipientPicker.Recipient.group` selects by.
         let id: UUID
         let name: String
+        /// The name as the search sees it: empty when it would not open, where `name` reads "Unnamed Group".
+        let searchName: String
     }
 
     /// At the depth, searched and sorted.
@@ -45,17 +52,31 @@ struct ShareRecipients {
     let groups: [GroupChoice]
 
     static let empty = ShareRecipients(contacts: [], groups: [])
+
+    /// Those matching `search`, by `ContactListFilter`'s rule, in the order they are in. Typing narrows what the model
+    /// already opened: the search is not one of its inputs, so a keystroke fetches and decrypts nothing.
+    func matching(_ search: String) -> ShareRecipients {
+        guard !search.isEmpty else { return self }
+
+        return ShareRecipients(
+            contacts: self.contacts.filter {
+                ContactListFilter.matches(search, given: $0.givenName, family: $0.familyName, organization: $0.organization)
+            },
+            groups: self.groups.filter { ContactListFilter.matches(search, name: $0.searchName) }
+        )
+    }
 }
 
 @Observable
 final class ShareRecipientsModel {
 
-    /// What the opened values depend on. The picker runs `load` when any of them changes.
+    /// What the opened values depend on. The picker runs `load` when any of them changes. Not the search: that
+    /// narrows the result (`ShareRecipients.matching`), and putting it here would open every picture again on each
+    /// keystroke.
     struct Inputs: Hashable {
         let contactIdentifiers: [String]
         let groupIDs: [PersistentIdentifier]
         let depth: Int
-        let search: String
     }
 
     /// Nil until the first `load`, so the picker does not show its empty state for a list it has not read yet.
@@ -74,7 +95,7 @@ final class ShareRecipientsModel {
         let groupIDs = inputs.groupIDs
 
         guard
-            let filter = ContactListFilter(depth: inputs.depth, search: inputs.search),
+            let filter = ContactListFilter(depth: inputs.depth),
             let contacts = try? context.fetch(FetchDescriptor<Contact.Profile>(
                 predicate: #Predicate { $0.deletionToken == nil && ids.contains($0.identifier) }
             )),
@@ -93,11 +114,13 @@ final class ShareRecipientsModel {
 
         let contactChoices = listing.shown.map { entry in
             ShareRecipients.ContactChoice(
-                identifier: entry.contact.identifier,
-                givenName:  entry.givenName,
-                familyName: entry.familyName,
-                status:     statuses[entry.contact.identifier] ?? .pending,
-                avatar:     entry.contact.thumbnailImageData?.decrypt(using: key) ?? entry.contact.imageData?.decrypt(using: key)
+                identifier:   entry.contact.identifier,
+                givenName:    entry.givenName,
+                familyName:   entry.familyName,
+                organization: entry.contact.organizationName.decrypt(using: key),
+                status:       statuses[entry.contact.identifier] ?? .pending,
+                fingerprint:  entry.contact.fingerprintPreview(using: key),
+                avatar:       entry.contact.thumbnailImageData?.decrypt(using: key) ?? entry.contact.imageData?.decrypt(using: key)
             )
         }
 
@@ -108,7 +131,9 @@ final class ShareRecipientsModel {
         let groupChoices = filter.groups(offered).compactMap { group in
             let name = group.readName(using: key) ?? ""
 
-            return group.readID(using: key).map { ShareRecipients.GroupChoice(id: $0, name: name.isEmpty ? "Unnamed Group" : name) }
+            return group.readID(using: key).map {
+                ShareRecipients.GroupChoice(id: $0, name: name.isEmpty ? "Unnamed Group" : name, searchName: name)
+            }
         }
 
         self.recipients = ShareRecipients(contacts: contactChoices, groups: groupChoices)

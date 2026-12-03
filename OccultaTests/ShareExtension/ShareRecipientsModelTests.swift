@@ -29,6 +29,7 @@ private func sealed(_ value: String) throws -> String {
 private func makeProfile(
     given: String = "",
     family: String = "",
+    organization: String = "",
     visibleThroughDepth: Int? = nil,
     ownerHash: Data? = nil,
     image: Data? = nil,
@@ -37,7 +38,7 @@ private func makeProfile(
     let profile = Contact.Profile(
         identifier: UUID().uuidString,
         givenName: try sealed(given), familyName: try sealed(family), middleName: "",
-        nickname: "", organizationName: try sealed(""), departmentName: "", jobTitle: ""
+        nickname: "", organizationName: try sealed(organization), departmentName: "", jobTitle: ""
     )
     if let visibleThroughDepth {
         profile.visibleThroughDepth = try JSONEncoder().encode(visibleThroughDepth).encrypt()
@@ -84,7 +85,8 @@ private func makeStore(contacts: [Contact.Profile] = [], groups: [Group] = []) t
     return Store(container: container, context: context)
 }
 
-/// What the picker would draw for these inputs, from a model loaded the way the picker loads it.
+/// What the picker would draw for these inputs and search, from a model loaded the way the picker loads it and
+/// narrowed the way its body narrows it.
 @MainActor
 private func opened(
     in store: Store,
@@ -95,10 +97,10 @@ private func opened(
 ) throws -> ShareRecipients {
     let model = ShareRecipientsModel()
     model.load(
-        ShareRecipientsModel.Inputs(contactIdentifiers: contactIdentifiers, groupIDs: groupIDs, depth: depth, search: search),
+        ShareRecipientsModel.Inputs(contactIdentifiers: contactIdentifiers, groupIDs: groupIDs, depth: depth),
         in: store.container
     )
-    return try #require(model.recipients)
+    return try #require(model.recipients).matching(search)
 }
 
 // MARK: - Who is listed
@@ -172,6 +174,25 @@ struct ShareRecipientsModelContactsTests {
         #expect(recipients.contacts.map(\.identifier) == [kept.identifier])
     }
 
+    /// The picker narrows what the model opened, so the organization is opened with the rest and matched by the
+    /// rule the contacts tab uses.
+    @Test func search_matchesTheOrganization_withoutLoadingAgain() throws {
+        let acme  = try makeProfile(given: "Ann", family: "Zeta",  organization: "Acme Logistics")
+        let other = try makeProfile(given: "Bob", family: "Alpha", organization: "Other")
+        let store = try makeStore(contacts: [acme, other])
+
+        let model = ShareRecipientsModel()
+        model.load(
+            ShareRecipientsModel.Inputs(contactIdentifiers: [acme.identifier, other.identifier], groupIDs: [], depth: 0),
+            in: store.container
+        )
+        let all = try #require(model.recipients)
+
+        #expect(all.matching("").contacts.map(\.identifier) == [other.identifier, acme.identifier])
+        #expect(all.matching("acme").contacts.map(\.identifier) == [acme.identifier])
+        #expect(all.matching("zz").contacts.isEmpty)
+    }
+
     @Test func noIdentifiers_listsNobody() throws {
         let store = try makeStore(contacts: try self.fixtures())
 
@@ -209,6 +230,22 @@ struct ShareRecipientsModelValueTests {
             contactIdentifiers: [contact.identifier], groupIDs: [], atDepth: 0, matching: ""
         )
         return try #require(recipients.contacts.first).avatar
+    }
+
+    @Test func fingerprint_isTheOneTheContactReadsAs_andNilWithNoKey() throws {
+        let key  = try #require(try Manager.Ambient.keyManager.createHybridLocalEncryptionKey())
+        let keyed = try makeProfile(given: "In", family: "Person", ownerHash: try self.ours())
+        let bare  = try makeProfile(given: "No", family: "Keys")
+        let store = try makeStore(contacts: [keyed, bare])
+
+        let recipients = try opened(
+            in: store, contactIdentifiers: [keyed.identifier, bare.identifier], groupIDs: [], atDepth: 0, matching: ""
+        )
+
+        #expect(keyed.fingerprintPreview(using: key) == keyed.fingerprintPreview)
+        #expect(try #require(keyed.fingerprintPreview(using: key)).isEmpty == false)
+        #expect(recipients.contacts.first { $0.identifier == keyed.identifier }?.fingerprint == keyed.fingerprintPreview)
+        #expect(recipients.contacts.first { $0.identifier == bare.identifier }?.fingerprint == nil)
     }
 
     @Test func thumbnail_isPreferredToTheFullPicture() throws {
@@ -344,6 +381,19 @@ struct ShareRecipientsModelGroupsTests {
 
         #expect(row.name == "Unnamed Group")
         #expect(row.id == group.readID())
+    }
+
+    /// A name that will not open matches no search, as in `ContactListFilter.groups`, though it is drawn as
+    /// "Unnamed Group": typing "unnamed" must not find it.
+    @Test func unreadableName_matchesNoSearch() throws {
+        let member = try makeProfile(given: "Mem", family: "Ber")
+        let group  = try Group(name: "Gone")
+        try group.addMember(member.identifier, atDepth: 0)
+        group.encryptedName = nil
+        let store = try makeStore(contacts: [member], groups: [group])
+
+        #expect(try self.recipients(store, [group], search: "").groups.count == 1)
+        #expect(try self.recipients(store, [group], search: "unnamed").groups.isEmpty)
     }
 
     @Test func unreadableID_isLeftOut() throws {

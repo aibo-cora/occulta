@@ -4,13 +4,14 @@
 //
 //  The rows of the share-recipient picker: an avatar, a name, and for a contact the status mark. They draw
 //  `ShareRecipients` values and open nothing, so the picker needs none of what the contacts tab's row carries
-//  (pairing glyph, card countdown, draft mark).
+//  (pairing glyph, card countdown, draft mark; the fingerprint only when the setting is on).
 //
 
 import SwiftUI
 
 struct ContactChoiceRow: View {
     let choice: ShareRecipients.ContactChoice
+    let showFingerprint: Bool
 
     private var fullName: String {
         [self.choice.givenName, self.choice.familyName].filter { !$0.isEmpty }.joined(separator: " ")
@@ -42,9 +43,18 @@ struct ContactChoiceRow: View {
                     .font(.body)
                     .lineLimit(1)
 
-                Circle()
-                    .fill(self.choice.status.color)
-                    .frame(width: 6, height: 6)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(self.choice.status.color)
+                        .frame(width: 6, height: 6)
+
+                    if self.showFingerprint, let fingerprint = self.choice.fingerprint {
+                        Text(fingerprint)
+                            .font(.system(size: 10, weight: .regular, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             }
 
             Spacer()
