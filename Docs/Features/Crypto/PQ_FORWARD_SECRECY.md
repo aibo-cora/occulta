@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but five are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but six are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -232,7 +232,9 @@ Recipient { secrecyContext, wrappedPayload, routingTag?, kemCiphertext? }   // k
 **Rejected: the card bootstrap's layout,** where the ciphertext rides inside `wrappedPayload` under a classical outer
 key (Cards SPEC §4.3). It hides the ciphertext, so filler could be random bytes. But it changes `wrappedPayload`'s
 format, which older builds would fail to parse, so slots to them would need a different shape and padding to match.
-It also costs an extra AEAD layer on every slot. Kept as the alternative in D-PQ4.
+It also costs an extra AEAD layer on every slot, and §3.3's rule would have to tell older senders apart by the inner
+format instead of by the field. It hides the ciphertext only from an observer without a quantum computer, to whom it
+is already meaningless. Rejected in D-PQ4.
 
 ### 4.3 AAD
 
@@ -740,7 +742,8 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ6 and D-PQ12,** by choosing §3.3's per-slot rule over a new tier;
 - **D-PQ2,** by choosing the wrapped seed (§3.5);
 - **D-PQ1,** by accepting the 80 KiB record (§5.2);
-- **D-PQ3,** by growing it on every phone.
+- **D-PQ3,** by growing it on every phone;
+- **D-PQ4,** by carrying the ciphertext as a slot field.
 
 Nothing else below is accepted.
 
@@ -749,7 +752,7 @@ Nothing else below is accepted.
 | D-PQ1 | **The record's capacity.** | Decided 2026-12-03: 80 KiB for every contact (§5.2), against 16 KiB today: 80 MB for 1,000 contacts, and the whole row is rewritten whenever a message is opened. Prekey Continuity's two-inbound-batch limit stays; keeping ML-KEM keys for one batch only (≈ 48 KiB) was rejected for the extra long-term fallback. |
 | D-PQ2 | **Enclave ML-KEM blobs, or a software ML-KEM seed wrapped by the prekey's own Enclave P-256 half.** | Decided 2026-12-03, the owner's explicit sign-off under D9's rule for software keys: the wrapped seed (§3.5). About 157 bytes a key instead of 1.9–4.8 KB. The private key is in app memory while it is used. |
 | D-PQ3 | **Whether the record grows on every phone, or only on phones with ML-KEM.** | Decided 2026-12-03: every phone, so every row is the same size on every OS, with one migration pass (§9). Phones below iOS 26 carry about 64 KiB per contact they don't use. Growing only on ML-KEM phones was rejected: it would need a second migration pass when a phone updates to iOS 26. |
-| D-PQ4 | **Where the ciphertext travels.** | Proposed: a cleartext `Recipient` field with ciphertext-shaped filler (§4.2). Alternative: inside `wrappedPayload` under a classical outer layer, as card bootstrap slots do. That hides it and allows random filler, but changes the slot format for older builds. |
+| D-PQ4 | **Where the ciphertext travels.** | Decided 2026-12-03: a cleartext `Recipient` field with ciphertext-shaped filler (§4.2). Anyone holding the bundle sees it, as they see the ephemeral key, but the ML-KEM public keys it was made for never appear on the wire. The card-style inner layer was rejected (§4.2). |
 | D-PQ5 | **The filler's source.** | Proposed: the pure coefficient sampler, the same on every OS. Alternative: encapsulate to a throwaway software key. That gives a real ciphertext, but is iOS 26 only, so phones below it would need the sampler anyway. |
 | D-PQ6 | **A contact who downgrades after receiving ML-KEM halves.** | Decided 2026-12-03: their slots carry no `kemCiphertext`, so they open the old way, with classical forward secrecy only (§3.3, §7.2). No message is lost, and each slot still has one derivation. |
 | D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Proposed yes (§3.2). They are the only post-quantum authentication of the pairing, and a second PQ secret. Dropping them would let the PQ-FS path work for a pairing without them, but §7.1 never issues halves to such a pairing. |
