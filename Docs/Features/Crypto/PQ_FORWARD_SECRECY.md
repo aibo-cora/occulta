@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but six are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but seven are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -223,7 +223,7 @@ Recipient { secrecyContext, wrappedPayload, routingTag?, kemCiphertext? }   // k
   some buckets twice as often as others, so random bytes are statistically distinguishable from a real ciphertext,
   given enough samples. Proposed filler: draw each coefficient as `Compress_d(x)` for uniform `x` in [0, q) and pack it
   as FIPS 203 does. A real ciphertext is computationally indistinguishable from that (Module-LWE). It is about twenty
-  lines of pure code in `OccultaFormats`, needs no ML-KEM, and so runs the same on every OS (D-PQ5).
+  lines of pure code in `OccultaFormats`, needs no ML-KEM, and so runs the same on every OS (D-PQ5, decided).
 - **Older builds** ignore the field: every shipped `Recipient` decoder is keyed and drops unknown keys. A test decodes a
   new slot with the previous release's decoder.
 - **Only its presence is read before decryption,** and only for a key that has an ML-KEM half, to choose the derivation
@@ -743,7 +743,8 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ2,** by choosing the wrapped seed (§3.5);
 - **D-PQ1,** by accepting the 80 KiB record (§5.2);
 - **D-PQ3,** by growing it on every phone;
-- **D-PQ4,** by carrying the ciphertext as a slot field.
+- **D-PQ4,** by carrying the ciphertext as a slot field;
+- **D-PQ5,** by generating filler with the pure sampler.
 
 Nothing else below is accepted.
 
@@ -753,7 +754,7 @@ Nothing else below is accepted.
 | D-PQ2 | **Enclave ML-KEM blobs, or a software ML-KEM seed wrapped by the prekey's own Enclave P-256 half.** | Decided 2026-12-03, the owner's explicit sign-off under D9's rule for software keys: the wrapped seed (§3.5). About 157 bytes a key instead of 1.9–4.8 KB. The private key is in app memory while it is used. |
 | D-PQ3 | **Whether the record grows on every phone, or only on phones with ML-KEM.** | Decided 2026-12-03: every phone, so every row is the same size on every OS, with one migration pass (§9). Phones below iOS 26 carry about 64 KiB per contact they don't use. Growing only on ML-KEM phones was rejected: it would need a second migration pass when a phone updates to iOS 26. |
 | D-PQ4 | **Where the ciphertext travels.** | Decided 2026-12-03: a cleartext `Recipient` field with ciphertext-shaped filler (§4.2). Anyone holding the bundle sees it, as they see the ephemeral key, but the ML-KEM public keys it was made for never appear on the wire. The card-style inner layer was rejected (§4.2). |
-| D-PQ5 | **The filler's source.** | Proposed: the pure coefficient sampler, the same on every OS. Alternative: encapsulate to a throwaway software key. That gives a real ciphertext, but is iOS 26 only, so phones below it would need the sampler anyway. |
+| D-PQ5 | **The filler's source.** | Decided 2026-12-03: the pure coefficient sampler, the same on every OS (§4.2), tested against CryptoKit ciphertexts (§12). Encapsulating to a throwaway key was rejected: iOS 26 only, so phones below it would need the sampler anyway, and it would only add a second path. |
 | D-PQ6 | **A contact who downgrades after receiving ML-KEM halves.** | Decided 2026-12-03: their slots carry no `kemCiphertext`, so they open the old way, with classical forward secrecy only (§3.3, §7.2). No message is lost, and each slot still has one derivation. |
 | D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Proposed yes (§3.2). They are the only post-quantum authentication of the pairing, and a second PQ secret. Dropping them would let the PQ-FS path work for a pairing without them, but §7.1 never issues halves to such a pairing. |
 | D-PQ8 | **How fast a pair moves to PQ keys.** | No tier to wait for: the first batch after the migration pass carries halves (§7.2). What is left: send that batch at the next refill, or with the next message to each contact. Either way, oldest-first leaves up to 20 classical keys to use first. Taking the PQ keys first would break the retirement rule of Prekey Continuity §3.1. |
