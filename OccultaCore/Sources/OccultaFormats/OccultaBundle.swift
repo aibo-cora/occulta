@@ -333,10 +333,15 @@ public struct OccultaBundle: Codable {
         public let id:        String
         /// x963 uncompressed P-256 public key (65 bytes).
         public let publicKey: Data
+        /// ML-KEM-1024 encapsulation key (1,568 bytes) of the prekey's post-quantum half, when it has one
+        /// (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §4.1). Absent from every batch before that design, and
+        /// nothing writes it yet: a batch without it encodes as it always did, and older builds ignore the key.
+        public let kemPublicKey: Data?
 
-        public init(id: String, publicKey: Data) {
-            self.id        = id
-            self.publicKey = publicKey
+        public init(id: String, publicKey: Data, kemPublicKey: Data? = nil) {
+            self.id           = id
+            self.publicKey    = publicKey
+            self.kemPublicKey = kemPublicKey
         }
     }
     
@@ -654,20 +659,25 @@ public struct OccultaBundle: Codable {
         /// trial decryption (`bugs.md` Bug 196). A random filler of the same size in a slot that has no routing
         /// key to tag, so the field's presence says nothing. `nil` from builds before the pairing tier.
         public let routingTag: Data?
+        /// An ML-KEM-1024 ciphertext (1,568 bytes), real or filler (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §4.2).
+        /// Nothing writes it yet; a slot without it encodes as it always did, and older builds ignore it.
+        public let kemCiphertext: Data?
 
-        public init(secrecyContext: SecrecyContext, wrappedPayload: Data, routingTag: Data? = nil) {
+        public init(secrecyContext: SecrecyContext, wrappedPayload: Data, routingTag: Data? = nil, kemCiphertext: Data? = nil) {
             self.secrecyContext = secrecyContext
             self.wrappedPayload = wrappedPayload
             self.routingTag     = routingTag
+            self.kemCiphertext  = kemCiphertext
         }
 
-        enum CodingKeys: String, CodingKey { case secrecyContext, wrappedPayload, routingTag }
+        enum CodingKeys: String, CodingKey { case secrecyContext, wrappedPayload, routingTag, kemCiphertext }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             self.secrecyContext = try c.decode(SecrecyContext.self, forKey: .secrecyContext)
             self.wrappedPayload = try c.decode(Data.self, forKey: .wrappedPayload)
             self.routingTag     = try c.decodeIfPresent(Data.self, forKey: .routingTag)
+            self.kemCiphertext  = try c.decodeIfPresent(Data.self, forKey: .kemCiphertext)
         }
     }
 
