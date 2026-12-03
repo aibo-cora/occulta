@@ -139,9 +139,9 @@ struct PrekeyRecordMigrationTests {
         case "undecryptable": old = Data.randomBytes(300)
         case "malformed":     old = try #require(try Data("{\"encodedPrekeys\": 7}".utf8).encrypt())
         default:
-            // Before stage 1 nothing bounded an inbound key ID; 30 of a kilobyte each can't fit in 16 KB. Distinct,
+            // Before stage 1 nothing bounded an inbound key ID; 30 of 4 KB each can't fit in the record's 80 KiB. Distinct,
             // because a binary plist stores a repeated string once.
-            old = try sealedLegacyRecord(inboundIDs: (0..<30).map { _ in UUID().uuidString + String(repeating: "x", count: 1_000) })
+            old = try sealedLegacyRecord(inboundIDs: (0..<30).map { _ in UUID().uuidString + String(repeating: "x", count: 4_000) })
         }
         let row = insertRow(old: old, in: context)
 

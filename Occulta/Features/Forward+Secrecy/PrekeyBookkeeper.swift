@@ -32,7 +32,7 @@ struct PrekeyBookkeeper {
     /// `PrekeyBookkeeperEvictionTests` checks it.
     static let maxOwnKeys = 48
     /// Our batch size, and every build's: no build sends more. Holding two such batches from the contact (stage 4)
-    /// next to `maxOwnKeys` of ours is what the codec's 16 KB is budgeted for.
+    /// next to `maxOwnKeys` of ours, each with its ML-KEM half, is what the codec's 80 KiB is budgeted for.
     static let maxInboundKeysPerBatch = 15
     /// The contact's batches the record may hold: the one we're using and the next, appended (stage 4, §3.3).
     static let maxInboundBatches = 2
@@ -43,10 +43,13 @@ struct PrekeyBookkeeper {
     static let refillThreshold = 5
     /// A batch ID is chosen by the sender and stored in the record, twice, so its size is fixed.
     static let batchIDBytes = 16
+    /// An ML-KEM-1024 encapsulation key (§4.1 of `PQ_FORWARD_SECRECY.md`). The contact chooses it, so it is bounded.
+    static let kemPublicKeyBytes = 1_568
 
     enum BookkeeperError: Error, Equatable {
         /// An inbound batch with an ID that isn't 16 bytes, too many keys, a key that isn't a 65-byte public
-        /// key, an over-long key ID, or a last-resort key whose ID isn't a UUID.
+        /// key, an over-long key ID, or a last-resort key whose ID isn't a UUID. Also one with ML-KEM halves that
+        /// are only on some of its keys, aren't 1,568 bytes or fail the modulus check (§4.1).
         case malformedBatch
     }
 
@@ -161,13 +164,18 @@ struct PrekeyBookkeeper {
         id: Data?, generatedAt: Date, prekeys: [OccultaBundle.WirePrekey], lastResort: OccultaBundle.WirePrekey?,
         onReopenableSlot: Bool, into record: inout PrekeyRecord
     ) throws -> Bool {
-        let keys = prekeys.map { PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey) }
-        let lastResortKey = lastResort.map { PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey) }
+        let keys = prekeys.map { PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey, kemPublicKey: $0.kemPublicKey) }
+        let lastResortKey = lastResort.map {
+            PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey, kemPublicKey: $0.kemPublicKey)
+        }
         // A last-resort key's ID keys the prekey IDs derived from it, which need it to be a UUID.
         // Every key has to load as a P-256 point, as sealing to it will need: one that doesn't would stop every send to
         // the contact, and to a group they are in (Bug 204).
+        // A batch carries ML-KEM halves on all its keys or none, last-resort key included, and each half has to pass
+        // FIPS 203's modulus check, which CryptoKit's parser doesn't do: it belongs where the key arrives.
         guard id == nil || id?.count == Self.batchIDBytes, Self.fitsLimits(keys), keys.allSatisfy({ Self.loads($0.publicKey) }),
-              lastResortKey.map({ Self.fitsLimits([$0]) && Self.loads($0.publicKey) && UUID(uuidString: $0.id) != nil }) ?? true
+              lastResortKey.map({ Self.fitsLimits([$0]) && Self.loads($0.publicKey) && UUID(uuidString: $0.id) != nil }) ?? true,
+              Self.halvesAreUniformAndValid(keys + (lastResortKey.map { [$0] } ?? []))
         else { throw BookkeeperError.malformedBatch }
 
         if let id {
@@ -203,7 +211,18 @@ struct PrekeyBookkeeper {
     /// the launch migration holds keys carried over from before stage 1, which had looser bounds, to it too.
     static func fitsLimits(_ keys: [PrekeyRecord.InboundKey]) -> Bool {
         keys.count <= Self.maxInboundKeysPerBatch
-            && keys.allSatisfy { $0.publicKey.count == 65 && $0.id.utf8.count <= Self.maxInboundKeyIDBytes }
+            && keys.allSatisfy {
+                $0.publicKey.count == 65 && $0.id.utf8.count <= Self.maxInboundKeyIDBytes
+                    && ($0.kemPublicKey.map { $0.count == Self.kemPublicKeyBytes } ?? true)
+            }
+    }
+
+    /// Whether a batch's keys, last-resort key included, all carry an ML-KEM half or none does, and every half is a
+    /// valid encapsulation key.
+    private static func halvesAreUniformAndValid(_ keys: [PrekeyRecord.InboundKey]) -> Bool {
+        let halves = keys.compactMap(\.kemPublicKey)
+        guard !halves.isEmpty else { return true }
+        return halves.count == keys.count && halves.allSatisfy(MLKEMKeyCheck.isValidEncapsulationKey1024)
     }
 
     /// The Enclave blob for one of our prekeys, or `nil` when the record doesn't hold it: a legacy key, whose

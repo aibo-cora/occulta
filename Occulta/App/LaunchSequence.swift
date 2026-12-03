@@ -250,6 +250,16 @@ enum LaunchSequence {
             #endif
         }
 
+        // After it, which writes the rows it creates at the new size: every row at the post-quantum record's capacity,
+        // before anything else writes a record (`PQ_FORWARD_SECRECY.md` §9).
+        do {
+            try DatabaseMigration.migratePrekeyRecordCapacity(modelContext: context)
+        } catch {
+            #if DEBUG
+            debugPrint("prekey record capacity migration error: \(error)")
+            #endif
+        }
+
         // Introduction cards, stage A: the card field is never nil either.
         do {
             try DatabaseMigration.migrateCardFields(modelContext: context)
