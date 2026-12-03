@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but eight are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but nine are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -83,7 +83,7 @@ half does today (`ForwardSecretDerivationEquivalenceTests`).
 
 - **`ecdh`** keeps today's classical security. If ML-KEM fell, a message would still be as safe as today.
 - **`ssKEM`** gives the forward secrecy against a quantum adversary. Its private key is deleted with the prekey.
-- **`s₁ ‖ s₂` stay in.** Proposed, open (§13, D-PQ7). They cost nothing, since every pairing that gets ML-KEM halves
+- **`s₁ ‖ s₂` stay in.** Decided 2026-12-03 (D-PQ7). They cost nothing, since every pairing that gets ML-KEM halves
   holds them (§7.1). And they do two things the per-message secret doesn't:
   - **They authenticate the pairing against a quantum adversary.** The slot's signature over the ephemeral key is
     ECDSA, which a quantum computer forges. A slot that opens without the static secrets can't be built by anyone who
@@ -746,6 +746,7 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ3,** by growing it on every phone;
 - **D-PQ4,** by carrying the ciphertext as a slot field;
 - **D-PQ5,** by generating filler with the pure sampler;
+- **D-PQ7,** by keeping the exchange ML-KEM secrets in the key;
 - **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open.
 
 Nothing else below is accepted.
@@ -758,7 +759,7 @@ Nothing else below is accepted.
 | D-PQ4 | **Where the ciphertext travels.** | Decided 2026-12-03: a cleartext `Recipient` field with ciphertext-shaped filler (§4.2). Anyone holding the bundle sees it, as they see the ephemeral key, but the ML-KEM public keys it was made for never appear on the wire. The card-style inner layer was rejected (§4.2). |
 | D-PQ5 | **The filler's source.** | Decided 2026-12-03: the pure coefficient sampler, the same on every OS (§4.2), tested against CryptoKit ciphertexts (§12). Encapsulating to a throwaway key was rejected: iOS 26 only, so phones below it would need the sampler anyway, and it would only add a second path. |
 | D-PQ6 | **A contact who downgrades after receiving ML-KEM halves.** | Decided 2026-12-03: their slots carry no `kemCiphertext`, so they open the old way, with classical forward secrecy only (§3.3, §7.2). No message is lost, and each slot still has one derivation. |
-| D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Proposed yes (§3.2). They are the only post-quantum authentication of the pairing, and a second PQ secret. Dropping them would let the PQ-FS path work for a pairing without them, but §7.1 never issues halves to such a pairing. |
+| D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Decided 2026-12-03: keep them (§3.2). They are the only post-quantum authentication of the pairing: without them, a quantum adversary who learned our prekey public keys could build a slot that opens. They are also a second PQ secret. Halves go only to pairings that hold them (§7.1). |
 | D-PQ8 | **How fast a pair moves to PQ keys.** | No tier to wait for: the first batch after the migration pass carries halves (§7.2). What is left: send that batch at the next refill, or with the next message to each contact. Either way, oldest-first leaves up to 20 classical keys to use first. Taking the PQ keys first would break the retirement rule of Prekey Continuity §3.1. |
 | D-PQ9 | **Batch-carrying slots grow by about 45 KB.** | Decided 2026-12-03, for this design: leave it. Today they are already larger than other slots; this design widens the difference in bytes but reveals nothing new, and doesn't depend on depth. Rejected here: padding every slot to batch size (about +48 KB a slot, the only option that closes the signal) and a binary slot encoding (a wire change of its own). Whether to close the signal itself stays **open, needs a decision**, outside this design. |
 | D-PQ10 | **The compose indicator.** | Whether it shows post-quantum forward secrecy (v2.0.0 step 7), and the wording. It must not depend on depth, and must claim no more than §11 4.7 allows. |
