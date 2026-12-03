@@ -342,8 +342,38 @@ What follows, under §3.5:
   slots. So a crafted bundle repeating one of our prekey IDs costs at most 32 of each, as it costs at most 32 ECDHs
   today.
 - **Sending** adds one software encapsulation per forward-secret slot, about 0.03–0.07 ms each.
-- **Not measured yet:** software ML-KEM-1024 key generation and decapsulation, and the extra ECDHs, on an iPhone 11
-  with no real data (`project_phones_hold_real_data`). They set the generation and opening times, not the record size.
+- **Not measured yet on a device:** software ML-KEM-1024 key generation and decapsulation, and the extra ECDHs, on an
+  iPhone 11 with no real data (`project_phones_hold_real_data`). They set the generation and opening times, not the
+  record size. The Simulator figures under §3.5 are below.
+
+**Measured 2026-12-03, stage 3: the software halves (§3.5), Simulator.** iPhone 17 Pro, iOS 26.2, on the same Mac (Apple
+M2 Pro); the Simulator uses the Mac's Enclave. `PrekeyGenerationMeasurementTests.measureKEMHalves`, attached as
+`prekey-kem-measurement.txt`: ten runs of a batch of 16 (15 one-time keys and a last-resort key), median and range.
+These are **Simulator** numbers, not an iPhone's. The first column is the test build as it runs, **Debug (`-Onone`)**,
+so the Swift code in it is unoptimized; the second is the same test with `SWIFT_OPTIMIZATION_LEVEL=-O`. Two runs on a
+busy Mac differ by a few milliseconds in the rows that call the Enclave (the second row's median was 6.6 ms in one Debug
+run and 11.2 in another); read them as orders of magnitude.
+
+| | Debug, median (range) | Optimized, median |
+|---|---|---|
+| 16 Enclave P-256 keys (today's generation) | 18.3 ms (13.9–28.3) | 19.8 ms |
+| 16 ML-KEM halves for those keys: seed, key, one Enclave ECDH and the wrap, blob rebuilt each time | 13.1 ms (12.5–13.7) | 12.6 ms |
+| The same 16 halves with software P-256 halves, no Enclave | 10.1 ms (10.1–10.2) | 9.9 ms |
+| Deriving a pending batch's 16 public keys (16 unwraps), on every send | 11.2 ms (7.1–17.1) | 7.1 ms |
+| Opening a slot: blob rebuilt, unwrap and decapsulation (160 samples) | 0.48 ms (0.43–0.89) | 0.44 ms |
+| One encapsulation, key parsed (160 samples) | 0.03 ms (0.03–0.04) | 0.03 ms |
+| One ciphertext filler (160 samples) | 0.39 ms (0.35–0.69) | 0.02 ms |
+
+- **Which rows optimization doesn't change.** Every row but the last is dominated by system code: CryptoKit's ML-KEM and
+  P-256, and the Enclave's ECDH and key creation. Their Debug and optimized figures agree within the run-to-run noise.
+- A batch's halves cost about as much as the P-256 keys it already makes, so generation roughly doubles: about 20 ms to
+  about 33 ms on this Mac.
+- **The filler** is the one row of our own Swift code, so it is the one the build changes. As first written it took
+  1.76 ms Debug. Drawing its randomness a 64-bit word at a time took that to 1.46 ms, so the system generator's 1,600
+  separate calls were not the cost. Packing whole values through a bit buffer instead of bit by bit took it to
+  0.39 ms Debug, byte for byte the same output, and **0.02 ms optimized, the cost of an encapsulation**. The shipped app
+  is an optimized build. A slot with filler therefore costs about what a slot with a real ciphertext does; the Debug
+  figure is 13 times it, which a test run sees and a user doesn't. An iPhone 11's figure is stage 7's, with the others.
 
 ---
 

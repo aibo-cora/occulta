@@ -82,7 +82,7 @@ public enum PQForwardSecrecy {
 
         /// Whether `point` has the generator's x-coordinate: G itself or −G. The ECDH output is an x-coordinate, so both give
         /// the same output, and against either it is a function of the prekey's public key alone (Bug 171).
-        static func hasGeneratorX(_ point: Data) -> Bool {
+        public static func hasGeneratorX(_ point: Data) -> Bool {
             point.count >= 33 && point.subdata(in: point.startIndex + 1 ..< point.startIndex + 33) == Self.generator.subdata(in: 1..<33)
         }
 
