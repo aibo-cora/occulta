@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but four are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but five are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -462,8 +462,8 @@ Nothing here may differ in size, presence or timing with the Secure Mode depth.
 
 **At rest**
 - **Every contact's record is the same fixed size, at every depth.** That holds whether or not it holds ML-KEM halves,
-  and whether or not the contact is on this build or on iOS 26. Whether the size also depends on this phone's own OS is
-  D-PQ3.
+  and whether or not the contact is on this build or on iOS 26. It doesn't depend on this phone's
+  own OS either: every phone grows to the new capacity, iOS 26 or not (D-PQ3, decided).
 - **No keychain item.** The ML-KEM half is a software key, so it creates none. D9's test for P-256 halves is
   extended to a full batch, with its positive control.
 - **Deletion is a row write,** scrubbed by `secure_delete` and the WAL checkpoint, as for the P-256 blob. Both halves
@@ -739,7 +739,8 @@ SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnloc
 Each one is **open, needs a decision**, except these, decided by the owner on 2026-12-03:
 - **D-PQ6 and D-PQ12,** by choosing §3.3's per-slot rule over a new tier;
 - **D-PQ2,** by choosing the wrapped seed (§3.5);
-- **D-PQ1,** by accepting the 80 KiB record (§5.2).
+- **D-PQ1,** by accepting the 80 KiB record (§5.2);
+- **D-PQ3,** by growing it on every phone.
 
 Nothing else below is accepted.
 
@@ -747,7 +748,7 @@ Nothing else below is accepted.
 |---|---|---|
 | D-PQ1 | **The record's capacity.** | Decided 2026-12-03: 80 KiB for every contact (§5.2), against 16 KiB today: 80 MB for 1,000 contacts, and the whole row is rewritten whenever a message is opened. Prekey Continuity's two-inbound-batch limit stays; keeping ML-KEM keys for one batch only (≈ 48 KiB) was rejected for the extra long-term fallback. |
 | D-PQ2 | **Enclave ML-KEM blobs, or a software ML-KEM seed wrapped by the prekey's own Enclave P-256 half.** | Decided 2026-12-03, the owner's explicit sign-off under D9's rule for software keys: the wrapped seed (§3.5). About 157 bytes a key instead of 1.9–4.8 KB. The private key is in app memory while it is used. |
-| D-PQ3 | **Whether the record grows on every phone, or only on phones with ML-KEM.** | Growing on every phone is simpler: every row is the same size on every OS. Growing only on ML-KEM phones saves the space below iOS 26, and the size then says what the OS version already says. But a phone that later updates to iOS 26 needs a second migration pass. |
+| D-PQ3 | **Whether the record grows on every phone, or only on phones with ML-KEM.** | Decided 2026-12-03: every phone, so every row is the same size on every OS, with one migration pass (§9). Phones below iOS 26 carry about 64 KiB per contact they don't use. Growing only on ML-KEM phones was rejected: it would need a second migration pass when a phone updates to iOS 26. |
 | D-PQ4 | **Where the ciphertext travels.** | Proposed: a cleartext `Recipient` field with ciphertext-shaped filler (§4.2). Alternative: inside `wrappedPayload` under a classical outer layer, as card bootstrap slots do. That hides it and allows random filler, but changes the slot format for older builds. |
 | D-PQ5 | **The filler's source.** | Proposed: the pure coefficient sampler, the same on every OS. Alternative: encapsulate to a throwaway software key. That gives a real ciphertext, but is iOS 26 only, so phones below it would need the sampler anyway. |
 | D-PQ6 | **A contact who downgrades after receiving ML-KEM halves.** | Decided 2026-12-03: their slots carry no `kemCiphertext`, so they open the old way, with classical forward secrecy only (§3.3, §7.2). No message is lost, and each slot still has one derivation. |
