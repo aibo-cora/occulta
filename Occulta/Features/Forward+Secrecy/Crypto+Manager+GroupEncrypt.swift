@@ -326,7 +326,7 @@ extension Manager.Crypto {
             return try self.wrapCardRecipient(r, card: card, sessionKeyData: sessionKeyData, blind: blind, bodyDigest: bodyDigest)
         }
 
-        let (derivedKey, secrecyContext) = try self.deriveOutboundKey(
+        let (derivedKey, secrecyContext, kemCiphertext) = try self.deriveOutboundSlotKey(
             contactPrekey: r.contactPrekey,
             isLastResort: r.contactPrekeyIsLastResort,
             recipientPublicKey: r.publicKey,
@@ -404,7 +404,12 @@ extension Manager.Crypto {
             encodedPayload, using: wrappingKey, nonce: AES.GCM.Nonce(), authenticating: blind
         ).combined else { throw EncryptionError.sealFailed }
 
-        return OccultaBundle.Recipient(secrecyContext: secrecyContext, wrappedPayload: wrappedPayload, routingTag: routingTag)
+        // Every slot carries the field, real or filler of the same size and shape, so a slot's cost and size don't say which
+        // key it was sealed to (`PQ_FORWARD_SECRECY.md` §4.2).
+        return OccultaBundle.Recipient(
+            secrecyContext: secrecyContext, wrappedPayload: wrappedPayload, routingTag: routingTag,
+            kemCiphertext: kemCiphertext ?? KEMCiphertextFiller.make()
+        )
     }
 
     /// Domain-separation prefix for `senderEphemeralSignature`.

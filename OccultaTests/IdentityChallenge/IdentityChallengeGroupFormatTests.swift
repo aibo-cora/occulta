@@ -160,7 +160,7 @@ private struct ForwardSecretFixture {
         self.profile = try insertAlice(alice, marker: marker, pendingBatch: false, in: self.cm)
         self.selfPublicKey = try Manager.Key().retrieveIdentity()
         let prekeys = try self.cm.senderPrekeys(for: self.profile)
-        try self.cm.installFreshBatch(into: prekeys)
+        try self.cm.installFreshBatch(into: prekeys, withHalves: false)
         try self.cm.store(prekeys.record, for: self.profile)
     }
 

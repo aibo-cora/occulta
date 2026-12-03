@@ -90,8 +90,14 @@ private struct Slots {
 
     var senderPublicKey: Data { get throws { try self.senderKM.retrieveIdentity() } }
 
-    /// A group bundle with one slot, sealed the classical way by the production sender.
+    /// A group bundle with one slot, sealed the classical way as a build before this design sealed it: the production sender,
+    /// whose slot now carries a filler, with the field removed.
     func classical(to prekeyPublicKey: Data, id: String, lastResort: Bool = false, message: String = "hi") throws -> OccultaBundle {
+        try self.settingField(nil, of: try self.productionSeal(to: prekeyPublicKey, id: id, lastResort: lastResort, message: message))
+    }
+
+    /// What this build's sender writes for a key without a half: a classical slot with a filler in the field.
+    func productionSeal(to prekeyPublicKey: Data, id: String, lastResort: Bool = false, message: String = "hi") throws -> OccultaBundle {
         try Manager.Crypto(keyManager: self.senderKM).seal(
             sealedPayload: OccultaBundle.SealedPayload(message: Data(message.utf8)), groupID: UUID(),
             recipients: [GroupRecipient(
@@ -230,7 +236,7 @@ struct PQReceivePathTests {
     @Test("A classical slot to a key with a half, the field absent, opens as today and consumes it", .ambientTestKeyManager)
     func classicalSlotToHalfKey() throws {
         let f = try Fixture()
-        #expect(f.classical.group?.recipients.first?.kemCiphertext == nil, "precondition: the production sender writes no field yet")
+        #expect(f.classical.group?.recipients.first?.kemCiphertext == nil, "precondition: an older build's slot has no field")
         _ = try f.open(f.classical)
         #expect(f.prekeys.consumed == [f.prekeys.oneTimeIDString])
     }

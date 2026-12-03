@@ -64,6 +64,8 @@ extension Manager.Crypto {
         let peer: Data
         let context: OccultaBundle.SecrecyContext
         let usesEphemeral: Bool
+        /// The prekey's half, when the slot is sealed to one that has it: §3.1's ciphertext and key (§7.3).
+        var kem: (key: SymmetricKey, ciphertext: Data)?
 
         if case .carol = card.bootstrap {
             let ephemeral = try self.freshEphemeralKey()
@@ -75,6 +77,13 @@ extension Manager.Crypto {
             let ephemeral = try self.freshEphemeralKey()
             ecdhOutput = try Self.ephemeralECDHOutput(ephemeral.privateKey, peerPublicKey: prekey.publicKey)
             (own, peer, usesEphemeral) = (ephemeral.publicKeyData, prekey.publicKey, true)
+            if let kemPublicKey = prekey.kemPublicKey {
+                let sealed = try Self.kemSendKey(
+                    ecdhOutput: ecdhOutput, kemPublicKey: kemPublicKey, quantumMaterial: r.quantumMaterial,
+                    ephemeralPublicKey: ephemeral.publicKeyData, prekeyPublicKey: prekey.publicKey
+                )
+                kem = (sealed.key, sealed.ciphertext)
+            }
 
             let prekeyID: String
             if r.contactPrekeyIsLastResort {
@@ -122,16 +131,17 @@ extension Manager.Crypto {
 
         case .bob(let ct2):
             guard let quantum = r.quantumMaterial else { throw CardCryptoError.quantumMaterialMissing }
+            // K_outer is classical whatever the inner key is; K_inner is §3.1's when the slot is sealed to a half (§7.3).
             guard
                 let outerKey = Manager.Key.forwardSecretSessionKey(ecdhOutput: ecdhOutput, ownPublicKey: own, peerMaterial: peer, quantumMaterial: nil),
-                let innerKey = Manager.Key.forwardSecretSessionKey(ecdhOutput: ecdhOutput, ownPublicKey: own, peerMaterial: peer, quantumMaterial: quantum)
+                let innerKey = kem?.key ?? Manager.Key.forwardSecretSessionKey(ecdhOutput: ecdhOutput, ownPublicKey: own, peerMaterial: peer, quantumMaterial: quantum)
             else { throw EncryptionError.keyDerivationFailed }
             wrapped = try CardBootstrap.seal(payload: encodedPayload, mlkemCiphertext: ct2, outerKey: outerKey, innerKey: innerKey, blind: blind)
 
         case nil:
             guard let quantum = r.quantumMaterial else { throw CardCryptoError.quantumMaterialMissing }
             guard let key = usesEphemeral
-                ? Manager.Key.forwardSecretSessionKey(ecdhOutput: ecdhOutput, ownPublicKey: own, peerMaterial: peer, quantumMaterial: quantum)
+                ? (kem?.key ?? Manager.Key.forwardSecretSessionKey(ecdhOutput: ecdhOutput, ownPublicKey: own, peerMaterial: peer, quantumMaterial: quantum))
                 : Self.cardLongTermKey(ecdhOutput: ecdhOutput, ownPublicKey: own, peerPublicKey: peer, quantumMaterial: quantum)
             else { throw EncryptionError.keyDerivationFailed }
             guard let sealed = try AES.GCM.seal(encodedPayload, using: key, nonce: AES.GCM.Nonce(), authenticating: blind).combined else {
@@ -140,7 +150,10 @@ extension Manager.Crypto {
             wrapped = sealed
         }
 
-        return OccultaBundle.Recipient(secrecyContext: context, wrappedPayload: wrapped)
+        // The field on every slot, real for a half and filler for the rest (§4.2).
+        return OccultaBundle.Recipient(
+            secrecyContext: context, wrappedPayload: wrapped, kemCiphertext: kem?.ciphertext ?? KEMCiphertextFiller.make()
+        )
     }
 
     private func freshEphemeralKey() throws -> (privateKey: SecKey, publicKeyData: Data) {

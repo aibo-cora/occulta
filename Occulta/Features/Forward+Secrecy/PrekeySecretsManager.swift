@@ -44,6 +44,26 @@ extension Manager {
             }
         }
 
+        /// `count` prekeys as record entries: Enclave blobs, each with its own ID, and with `withHalves` each also with its
+        /// ML-KEM half (`PQ_FORWARD_SECRECY.md` §3.5), wrapped by the key's own P-256 half under that ID. All the keys have
+        /// a half or none: a half that can't be made, or an OS with no ML-KEM, gives keys without any, which every build can
+        /// use, rather than failing the receive the batch follows. The one place a batch is made, so the first batch of an
+        /// exchange, a refill and a card introduction take the same path, and the work is the same at every depth.
+        func generateOwnKeys(count: Int, withHalves: Bool) throws -> [PrekeyRecord.OwnKey] {
+            let plain = try self.generateEnclaveKeys(count: count).map {
+                PrekeyRecord.OwnKey(id: PrekeyBookkeeper.newOwnKeyID(), blob: $0, publicKey: nil)
+            }
+            guard withHalves, #available(iOS 26, *) else { return plain }
+            var halved = plain
+            for index in halved.indices {
+                guard let blob = halved[index].blob,
+                      let half = try? Self.makeKEMHalf(forBlob: blob, prekeyID: halved[index].id)
+                else { return plain }
+                halved[index].kemSealedSeed = half.sealedSeed
+            }
+            return halved
+        }
+
         /// The X9.63 public key of a prekey held as an Enclave blob, or `nil` if the blob can't be loaded.
         nonisolated static func publicKey(ofBlob blob: Data) -> Data? {
             (try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob))?.publicKey.x963Representation

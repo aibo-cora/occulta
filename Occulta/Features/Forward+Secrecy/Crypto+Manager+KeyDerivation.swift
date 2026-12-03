@@ -5,6 +5,7 @@
 
 import Foundation
 import CryptoKit
+import OccultaCore
 import OccultaFormats
 
 // MARK: - Outbound key derivation (shared by both seal overloads)
@@ -19,8 +20,9 @@ extension Manager.Crypto {
     /// For a last-resort key (`isLastResort`) the `prekeyID` written is
     /// `SecrecyContext.lastResortPrekeyID`, never the key's own ID, which would link every bundle sealed to it.
     ///
-    /// Called by `seal(message:contactPrekey:...)` (single-recipient) and
-    /// `wrapRecipient` inside `seal(message:groupID:recipients:)`.
+    /// A key with an ML-KEM half can't be sealed to here: its ciphertext needs a slot's field (`deriveOutboundSlotKey`).
+    ///
+    /// Called by `seal(message:contactPrekey:...)` (single-recipient).
     func deriveOutboundKey(
         contactPrekey: Prekey?,
         isLastResort: Bool = false,
@@ -28,16 +30,51 @@ extension Manager.Crypto {
         quantumMaterial: QuantumKeyMaterial?,
         pairing: PairingSlotKeys? = nil
     ) throws -> (key: SymmetricKey, context: OccultaBundle.SecrecyContext) {
+        let slot = try self.deriveOutboundSlotKey(
+            contactPrekey: contactPrekey, isLastResort: isLastResort, recipientPublicKey: recipientPublicKey,
+            quantumMaterial: quantumMaterial, pairing: pairing
+        )
+        // Never the old way for a key with a half: the single-recipient form has no field to carry the ciphertext.
+        guard slot.kemCiphertext == nil else { throw EncryptionError.kemCiphertextNeedsSlot }
+        return (slot.key, slot.context)
+    }
+
+    /// `deriveOutboundKey`, and the slot's ML-KEM ciphertext when the key has a half: §3.1's key for a key whose `Prekey`
+    /// carries `kemPublicKey`, sealed with one encapsulation to it (`PQ_FORWARD_SECRECY.md` §3.1, §3.3). Never today's
+    /// derivation for such a key: with no ML-KEM, or without the pairing's exchange secrets, it throws, and the caller
+    /// has skipped such keys before it gets here (`PrekeyBookkeeper.takeInboundPrekey(canSealKEM:)`).
+    ///
+    /// The caller writes `kemCiphertext` in the slot, or a filler when there is none, so every slot carries the field.
+    func deriveOutboundSlotKey(
+        contactPrekey: Prekey?,
+        isLastResort: Bool = false,
+        recipientPublicKey: Data,
+        quantumMaterial: QuantumKeyMaterial?,
+        pairing: PairingSlotKeys? = nil
+    ) throws -> (key: SymmetricKey, context: OccultaBundle.SecrecyContext, kemCiphertext: Data?) {
         if let prekey = contactPrekey {
             guard prekey.publicKey.count == 65 else { throw EncryptionError.invalidPrekeyMaterial }
             guard let (ephemeralPriv, ephemeralPub) = self.keyManager.generateEphemeralKeyPair() else {
                 throw EncryptionError.ephemeralKeyGenerationFailed
             }
-            guard let key = self.deriveSessionKey(
-                ephemeralPrivateKey: ephemeralPriv,
-                recipientMaterial: prekey.publicKey,
-                quantumMaterial: quantumMaterial
-            ) else { throw EncryptionError.keyDerivationFailed }
+            var kemCiphertext: Data?
+            let key: SymmetricKey
+            if let kemPublicKey = prekey.kemPublicKey {
+                var ecdh = try Self.ephemeralECDHOutput(ephemeralPriv, peerPublicKey: prekey.publicKey)
+                defer { ecdh.resetBytes(in: ecdh.startIndex..<ecdh.endIndex) }
+                let sealed = try Self.kemSendKey(
+                    ecdhOutput: ecdh, kemPublicKey: kemPublicKey, quantumMaterial: quantumMaterial,
+                    ephemeralPublicKey: ephemeralPub, prekeyPublicKey: prekey.publicKey
+                )
+                (key, kemCiphertext) = (sealed.key, sealed.ciphertext)
+            } else {
+                guard let derived = self.deriveSessionKey(
+                    ephemeralPrivateKey: ephemeralPriv,
+                    recipientMaterial: prekey.publicKey,
+                    quantumMaterial: quantumMaterial
+                ) else { throw EncryptionError.keyDerivationFailed }
+                key = derived
+            }
 
             let prekeyID: String
             if isLastResort {
@@ -52,7 +89,7 @@ extension Manager.Crypto {
             let context = OccultaBundle.SecrecyContext(
                 mode: mode, ephemeralPublicKey: ephemeralPub, prekeyID: prekeyID
             )
-            return (key, context)
+            return (key, context, kemCiphertext)
         } else {
             // A pair-key pairing's long-term slot key comes from the pair-key ECDH: the identity key is not in it (Bug 196).
             let key: SymmetricKey
@@ -67,8 +104,30 @@ extension Manager.Crypto {
             let context = OccultaBundle.SecrecyContext(
                 mode: mode, ephemeralPublicKey: Data(), prekeyID: nil
             )
-            return (key, context)
+            return (key, context, nil)
         }
+    }
+
+    /// §3.1's key for a slot sealed to a prekey with a half, and the ciphertext for the slot's field: one encapsulation to
+    /// the half, then the combiner over the ECDH, the encapsulated secret and the pairing's exchange secrets. The
+    /// encapsulated secret is cleared once the key is made.
+    ///
+    /// - Throws: `kemUnavailable` with no ML-KEM, without the pairing's valid exchange secrets, or for a half that won't
+    ///   encapsulate. Nothing falls back to today's derivation.
+    static func kemSendKey(
+        ecdhOutput: Data, kemPublicKey: Data, quantumMaterial: QuantumKeyMaterial?,
+        ephemeralPublicKey: Data, prekeyPublicKey: Data
+    ) throws -> (key: SymmetricKey, ciphertext: Data) {
+        guard let provider = PostQuantumProviderFactory.create(), let quantumMaterial, quantumMaterial.isValid,
+              var encapsulated = provider.encapsulate(peerPublicKeyData: kemPublicKey)
+        else { throw EncryptionError.kemUnavailable }
+        defer { encapsulated.sharedSecret.resetBytes(in: encapsulated.sharedSecret.startIndex..<encapsulated.sharedSecret.endIndex) }
+        guard let key = PQForwardSecrecy.sessionKey(
+            ecdhOutput: ecdhOutput, kemSharedSecret: encapsulated.sharedSecret,
+            staticSecrets: (quantumMaterial.encapsulatedSecret, quantumMaterial.decapsulatedSecret),
+            ephemeralPublicKey: ephemeralPublicKey, prekeyPublicKey: prekeyPublicKey, kemCiphertext: encapsulated.ciphertext
+        ) else { throw EncryptionError.kemUnavailable }
+        return (key, encapsulated.ciphertext)
     }
 }
 

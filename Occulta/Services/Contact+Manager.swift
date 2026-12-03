@@ -1371,7 +1371,11 @@ extension ContactManager {
             debugPrint("Encrypting \(isCarryingShard ? "shard" : "message") bundle for contact. Inbound prekeys: \(record.inboundBatches.reduce(0) { $0 + $1.keys.count }), pending batch: \(PrekeyBookkeeper().hasPendingBatch(record))")
             #endif
 
-            contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier)
+            // A key with an ML-KEM half is sealed to with §3.1 only, which needs the slot's field: the group format, and
+            // a provider and the pairing's secrets. Otherwise it is skipped, never sealed to the old way
+            // (`PQ_FORWARD_SECRECY.md` §3.3). The single-recipient form below has no slot and is left as it was.
+            let canSealKEM = targetVersion.supportsGroups && Self.canSealKEM(quantumMaterial: quantumMaterial)
+            contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier, canSealKEM: canSealKEM)
             // Changed by a key taken, or by keys that couldn't be sealed to and were dropped (Bug 204).
             if record != recordBefore {
                 try self.store(record, for: contact)
@@ -1379,7 +1383,7 @@ extension ContactManager {
             }
             if contactPrekey == nil, targetVersion.supportsGroups {
                 // Group format only: there the sender's ephemeral signature authenticates the slot.
-                lastResortPrekey = PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier)
+                lastResortPrekey = PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier, canSealKEM: canSealKEM)
             }
             // Attached whether or not a piece rides along: a queued piece goes with every
             // message until the trustee confirms it, and the trustee can only confirm in a
@@ -1647,7 +1651,8 @@ extension ContactManager {
             var record = try self.prekeyRecord(for: contact)
             let recordBefore = record
             sealedRecordsBefore.append((contact, contact.prekeyRecordEncrypted))
-            let contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier)
+            let canSealKEM = Self.canSealKEM(quantumMaterial: quantumMaterial)
+            let contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier, canSealKEM: canSealKEM)
             // Changed by a key taken, or by keys that couldn't be sealed to and were dropped (Bug 204).
             if record != recordBefore {
                 try self.store(record, for: contact)
@@ -1656,7 +1661,7 @@ extension ContactManager {
             // Out of one-time keys: their last-resort key (prekey continuity §3.1), never removed by use. Shard
             // content below still requires a one-time key, so a last-resort slot carries none (D5).
             let lastResortPrekey = contactPrekey == nil
-                ? PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier)
+                ? PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier, canSealKEM: canSealKEM)
                 : nil
 
             let pendingBatch = self.pendingBatchForWire(in: record)
@@ -1858,6 +1863,12 @@ extension ContactManager {
     /// - Throws: `quantumKeyMaterialCorrupted` if the stored ciphertext exists but
     ///   cannot be decoded. A missing field (`nil`) is not an error — it simply means
     ///   no quantum material was exchanged and classical derivation should be used.
+    /// Whether a batch of ours for `sender` carries ML-KEM halves: this phone has ML-KEM and the pairing holds exchange
+    /// secrets (`PQ_FORWARD_SECRECY.md` §7.1). Nothing about the contact's build or the Secure Mode depth is in it.
+    fileprivate func issuesHalves(to sender: Contact.Profile, using cryptoOps: Manager.Crypto) -> Bool {
+        Self.canSealKEM(quantumMaterial: try? self.resolveQuantumMaterial(for: sender, using: cryptoOps))
+    }
+
     fileprivate func resolveQuantumMaterial(
         for sender: Contact.Profile,
         using cryptoOps: Manager.Crypto
@@ -2108,7 +2119,7 @@ extension ContactManager {
         // keys they haven't used (`bugs.md` Bug 155). A contact at `.bodyDigestCapable` sends them in group
         // format, where a long-term slot does mean they're out, and `openGroup` makes the batch.
         if decodedPayload.identityChallenge == nil {
-            try self.replenish(after: used, into: prekeys)
+            try self.replenish(after: used, into: prekeys, issuingHalves: self.issuesHalves(to: sender, using: cryptoOps))
         }
 
         // ── 6. Persist ───────────────────────────────────────────────────
@@ -2499,7 +2510,7 @@ extension ContactManager {
         // the slot opens, and `SenderPrekeys` saves that and its bookkeeping at once (§2.2;
         // delivery of the pending batch, Bug 157). Generating stays behind every check above that
         // can throw (`bugs.md` Bug 159), so a rejected bundle can't make us issue keys.
-        try self.replenish(after: used, into: prekeys)
+        try self.replenish(after: used, into: prekeys, issuingHalves: self.issuesHalves(to: sender, using: cryptoOps))
         try self.save(prekeys, for: sender)
 
         #if DEBUG
