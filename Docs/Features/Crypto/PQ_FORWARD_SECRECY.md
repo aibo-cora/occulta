@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but ten are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but eleven are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -369,8 +369,8 @@ version.
 Otherwise the batch is P-256 only, as today. The rule is evaluated per batch, and a batch never mixes the two. The
 contact's build is not part of it. So a contact still on an older build, with exchange ML-KEM secrets from an
 exchange on iOS 26, gets ML-KEM halves that it ignores until it updates. That costs about 45 KB in each slot carrying
-a batch to them, plus the halves' record space until the sweep. Whether to hold back from such
-contacts is D-PQ14.
+a batch to them, plus the halves' record space until the sweep. Holding back from such contacts was
+rejected (D-PQ14).
 
 ### 7.2 Older contacts
 
@@ -749,7 +749,8 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ5,** by generating filler with the pure sampler;
 - **D-PQ7,** by keeping the exchange ML-KEM secrets in the key;
 - **D-PQ8,** by keeping the usual refill trigger;
-- **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open.
+- **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open;
+- **D-PQ14,** by issuing ML-KEM halves whatever the contact's build.
 
 Nothing else below is accepted.
 
@@ -768,4 +769,4 @@ Nothing else below is accepted.
 | D-PQ11 | **Card bootstrap.** | Keep Carol's introduction batch P-256 only (§7.3), or give it ML-KEM halves, which would put a second ciphertext into Bob's bootstrap slots. |
 | D-PQ12 | **Release and tier number.** | Decided 2026-12-03: no new tier (§7.1). The release that ships this design is still the owner's to choose, but no app version is tied to it. |
 | D-PQ13 | **This phone going back to an older build after the migration pass.** | The older build can't read the larger record, so held keys and messages sealed to ours are lost until the next long-term message (§9, step 6). Whether D6's acceptance (TestFlight and sideload only) covers it. |
-| D-PQ14 | **Issuing ML-KEM halves to contacts still on an older build.** | Proposed: issue them (§7.1), which is simpler and moves a contact to §3.1 the moment it updates. It costs about 45 KB per batch-carrying slot to them, and record space for halves they never use. Alternative: hold back until a slot from them carries `kemCiphertext`. That signal is unauthenticated, but faking it only wastes bytes, since §3.3 still opens their slots. It does add a per-contact flag to the sealed record. |
+| D-PQ14 | **Issuing ML-KEM halves to contacts still on an older build.** | Decided 2026-12-03: issue them (§7.1). It is one rule, and a contact goes to §3.1 as soon as it updates and reaches those keys. The cost is about 45 KB on at most about 5 messages per refill, until the contact updates; the record is a fixed size, so it costs no space. Holding back until a slot from them carries `kemCiphertext` was rejected: about one refill cycle slower, and a new per-contact flag. |
