@@ -267,6 +267,9 @@ extension Manager.Crypto {
         let own: Data
         let peer: Data
         let used: InboundPrekeyUse
+        /// The slot's ML-KEM secret and ciphertext, when it is sealed to a prekey with a half and carries a real ciphertext
+        /// (§3.3): its keys are then §3.1's, not the ordinary ones. `nil` for every other slot.
+        var kem: (secret: Data, ciphertext: Data)? = nil
     }
 
     /// Finds our slot in a card conversation's bundle by trial, as `openRecipientSlot` does for an ordinary one.
@@ -302,7 +305,9 @@ extension Manager.Crypto {
             let source: CardSlotSource
             let opened: (payload: OccultaBundle.RecipientPayload, wasBootstrap: Bool, derivedQuantum: QuantumKeyMaterial?)
             do {
-                source = try self.cardSlotSource(entry.secrecyContext, senderContactID: senderContactID, card: card, prekeys: prekeys)
+                source = try self.cardSlotSource(
+                    entry.secrecyContext, kemCiphertext: entry.kemCiphertext, senderContactID: senderContactID, card: card, prekeys: prekeys
+                )
                 opened = try self.openCardEntry(entry, source: source, blind: blind, card: card)
             } catch let failure as CardSlotFailure {
                 furthest = max(furthest ?? failure, failure)
@@ -341,6 +346,7 @@ extension Manager.Crypto {
 
     private func cardSlotSource(
         _ secrecy: OccultaBundle.SecrecyContext,
+        kemCiphertext: Data?,
         senderContactID: String,
         card: CardReceiveContext,
         prekeys: PrekeyPrivateKeys
@@ -351,10 +357,10 @@ extension Manager.Crypto {
             let temp = Prekey(id: prekeyID, contactID: senderContactID, publicKey: Data())
 
             if let key = prekeys.privateKey(forPrekeyID: prekeyID, contactID: senderContactID) {
-                return try Self.enclaveSource(key, ephemeralPublicKey: secrecy.ephemeralPublicKey, used: .oneTime(temp))
+                return try Self.enclaveSource(key, ephemeralPublicKey: secrecy.ephemeralPublicKey, kemCiphertext: kemCiphertext, used: .oneTime(temp))
             }
             if let (keyID, key) = prekeys.lastResortKey(forPrekeyID: prekeyID, ephemeralPublicKey: secrecy.ephemeralPublicKey) {
-                return try Self.enclaveSource(key, ephemeralPublicKey: secrecy.ephemeralPublicKey, used: .lastResort(keyID: keyID))
+                return try Self.enclaveSource(key, ephemeralPublicKey: secrecy.ephemeralPublicKey, kemCiphertext: kemCiphertext, used: .lastResort(keyID: keyID))
             }
             // Names none of our prekeys. Only Carol's slots to Bob are sealed to Bob's card agreement key (SPEC §4.3), so
             // for Carol this is a prekey she no longer holds — spent, or never hers — and not a slot to try that key on.
@@ -376,15 +382,45 @@ extension Manager.Crypto {
     }
 
     /// The prekey side of a forward-secret slot. Card conversations only ever have record-held (Enclave) prekeys.
-    private static func enclaveSource(_ key: PrekeyPrivateKey, ephemeralPublicKey: Data, used: InboundPrekeyUse) throws -> CardSlotSource {
+    ///
+    /// A key with an ML-KEM half takes §3.3's one derivation, chosen here before any key work: a real ciphertext gives the
+    /// slot §3.1's keys (its decapsulation is done here, once), the field's absence gives the ordinary ones, and any other
+    /// length gives none.
+    private static func enclaveSource(
+        _ key: PrekeyPrivateKey, ephemeralPublicKey: Data, kemCiphertext: Data?, used: InboundPrekeyUse
+    ) throws -> CardSlotSource {
+        guard case .enclave(let agreement, let kemSeed) = key else { throw CardSlotFailure.keyAgreementFailed }
+        let derivation = PQForwardSecrecy.slotDerivation(keyHasKEMHalf: kemSeed != nil, kemCiphertext: kemCiphertext)
+        guard derivation != .none else { throw CardSlotFailure.unusableSlot }
         guard
-            case .enclave(let enclaveKey) = key,
             let peer = try? P256.KeyAgreement.PublicKey(x963Representation: ephemeralPublicKey),
-            let secret = try? enclaveKey.sharedSecretFromKeyAgreement(with: peer)
+            let secret = try? agreement.sharedSecretFromKeyAgreement(with: peer)
         else { throw CardSlotFailure.keyAgreementFailed }
-        let ecdhOutput = secret.x963DerivedSymmetricKey(using: SHA256.self, sharedInfo: Data(), outputByteCount: 32)
-            .withUnsafeBytes { Data($0) }
-        return CardSlotSource(ecdhOutput: ecdhOutput, own: enclaveKey.publicKey.x963Representation, peer: ephemeralPublicKey, used: used)
+        var source = CardSlotSource(
+            ecdhOutput: Self.ecdhOutput(of: secret), own: agreement.publicKey.x963Representation,
+            peer: ephemeralPublicKey, used: used
+        )
+        if derivation == .kem {
+            guard let kemSeed, let kemCiphertext, #available(iOS 26, *),
+                  let kemSecret = Self.kemSharedSecret(agreement: agreement, kem: kemSeed, kemCiphertext: kemCiphertext)
+            else { throw CardSlotFailure.keyAgreementFailed }
+            source.kem = (kemSecret, kemCiphertext)
+        }
+        return source
+    }
+
+    /// The key of a forward-secret slot with the exchange's ML-KEM secrets: the ordinary hybrid key, or §3.1's when the
+    /// slot carries an ML-KEM ciphertext for a half of ours.
+    private static func prekeyHybridKey(_ source: CardSlotSource, quantum: QuantumKeyMaterial) -> SymmetricKey? {
+        guard let kem = source.kem else {
+            return Manager.Key.forwardSecretSessionKey(
+                ecdhOutput: source.ecdhOutput, ownPublicKey: source.own, peerMaterial: source.peer, quantumMaterial: quantum
+            )
+        }
+        return Self.kemSlotKey(
+            ecdhOutput: source.ecdhOutput, kemSecret: kem.secret, quantumMaterial: quantum, ephemeralPublicKey: source.peer,
+            prekeyPublicKey: source.own, kemCiphertext: kem.ciphertext
+        )
     }
 
     private func openCardEntry(
@@ -399,7 +435,7 @@ extension Manager.Crypto {
         if let quantum = card.quantum {
             let key = isLongTerm
                 ? Self.cardLongTermKey(ecdhOutput: source.ecdhOutput, ownPublicKey: source.own, peerPublicKey: source.peer, quantumMaterial: quantum)
-                : Manager.Key.forwardSecretSessionKey(ecdhOutput: source.ecdhOutput, ownPublicKey: source.own, peerMaterial: source.peer, quantumMaterial: quantum)
+                : Self.prekeyHybridKey(source, quantum: quantum)
             if let key, let payload = Self.openPayload(entry.wrappedPayload, key: key, blind: blind) {
                 return (payload, false, nil)
             }
@@ -435,11 +471,7 @@ extension Manager.Crypto {
             } else {
                 quantum = nil
             }
-            innerKey = quantum.flatMap {
-                Manager.Key.forwardSecretSessionKey(
-                    ecdhOutput: source.ecdhOutput, ownPublicKey: source.own, peerMaterial: source.peer, quantumMaterial: $0
-                )
-            }
+            innerKey = quantum.flatMap { Self.prekeyHybridKey(source, quantum: $0) }
         }
 
         guard let innerKey else { throw CardSlotFailure.postQuantumSecretUnavailable }

@@ -361,11 +361,16 @@ run and 11.2 in another); read them as orders of magnitude.
 | The same 16 halves with software P-256 halves, no Enclave | 10.1 ms (10.1–10.2) | 9.9 ms |
 | Deriving a pending batch's 16 public keys (16 unwraps), on every send | 11.2 ms (7.1–17.1) | 7.1 ms |
 | Opening a slot: blob rebuilt, unwrap and decapsulation (160 samples) | 0.48 ms (0.43–0.89) | 0.44 ms |
+| A slot's whole key through the receive path, key without a half (today's), blob rebuilt (160 samples) | 0.31 ms (0.26–0.60) | 0.28 ms |
+| The same for a key with a half: the second ECDH, the unwrap, the decapsulation and the combiner (160 samples) | 0.71 ms (0.60–1.10) | 0.65 ms |
 | One encapsulation, key parsed (160 samples) | 0.03 ms (0.03–0.04) | 0.03 ms |
 | One ciphertext filler (160 samples) | 0.39 ms (0.35–0.69) | 0.02 ms |
 
 - **Which rows optimization doesn't change.** Every row but the last is dominated by system code: CryptoKit's ML-KEM and
   P-256, and the Enclave's ECDH and key creation. Their Debug and optimized figures agree within the run-to-run noise.
+- **Opening a slot to a key with a half** (stage 4) costs 0.7 ms against 0.3 ms for a key without one, 0.4 ms more.
+  A crafted bundle that repeats one of our prekey IDs in all 32 slots costs at most 32 of each: about 23 ms against
+  10 ms, on this Mac. The receive path does the same work at every depth.
 - A batch's halves cost about as much as the P-256 keys it already makes, so generation roughly doubles: about 20 ms to
   about 33 ms on this Mac.
 - **The filler** is the one row of our own Swift code, so it is the one the build changes. As first written it took

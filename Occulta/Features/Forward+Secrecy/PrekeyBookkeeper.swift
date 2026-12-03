@@ -228,9 +228,14 @@ struct PrekeyBookkeeper {
     /// The Enclave blob for one of our prekeys, or `nil` when the record doesn't hold it: a legacy key, whose
     /// private half is a keychain item, or no key of ours at all. The caller tries the keychain next.
     func blob(forPrekeyID prekeyID: String, in record: PrekeyRecord) -> Data? {
+        self.ownKey(forPrekeyID: prekeyID, in: record)?.blob
+    }
+
+    /// The record's entry for one of our one-time keys: its blob and, if it has one, its ML-KEM half.
+    func ownKey(forPrekeyID prekeyID: String, in record: PrekeyRecord) -> PrekeyRecord.OwnKey? {
         guard let id = Self.idBytes(prekeyID) else { return nil }
         for batch in record.ownBatches {
-            if let key = batch.keys.first(where: { $0.id == id }) { return key.blob }
+            if let key = batch.keys.first(where: { $0.id == id }) { return key }
         }
         return nil
     }
@@ -240,12 +245,20 @@ struct PrekeyBookkeeper {
     func lastResort(
         matchingPrekeyID prekeyID: String, ephemeralPublicKey: Data, in record: PrekeyRecord
     ) -> (keyID: String, blob: Data)? {
+        guard let key = self.lastResortOwnKey(matchingPrekeyID: prekeyID, ephemeralPublicKey: ephemeralPublicKey, in: record),
+              let blob = key.blob else { return nil }
+        return (Self.uuidString(key.id), blob)
+    }
+
+    /// The record's entry for the last-resort key a derived `prekeyID` names, with its ML-KEM half if it has one.
+    func lastResortOwnKey(
+        matchingPrekeyID prekeyID: String, ephemeralPublicKey: Data, in record: PrekeyRecord
+    ) -> PrekeyRecord.OwnKey? {
         for batch in record.ownBatches.reversed() {
-            guard let key = batch.lastResort, let blob = key.blob else { continue }
-            let keyID = Self.uuidString(key.id)
-            if OccultaBundle.SecrecyContext.lastResortPrekeyID(keyID: keyID, ephemeralPublicKey: ephemeralPublicKey)
+            guard let key = batch.lastResort, key.blob != nil else { continue }
+            if OccultaBundle.SecrecyContext.lastResortPrekeyID(keyID: Self.uuidString(key.id), ephemeralPublicKey: ephemeralPublicKey)
                 == prekeyID {
-                return (keyID, blob)
+                return key
             }
         }
         return nil
@@ -439,7 +452,7 @@ struct PrekeyBookkeeper {
         UUID(uuidString: string).map(Self.idBytes)
     }
 
-    private static func uuidString(_ bytes: Data) -> String {
+    static func uuidString(_ bytes: Data) -> String {
         let b = [UInt8](bytes)
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
                            b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15])).uuidString

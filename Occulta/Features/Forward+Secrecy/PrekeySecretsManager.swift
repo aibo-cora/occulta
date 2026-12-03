@@ -312,12 +312,27 @@ extension Manager {
 
 // MARK: - Finding and destroying a prekey's private half
 
+/// A P-256 key agreement, which an Enclave key and a software key both are: what the receive path needs of a prekey's
+/// P-256 half held as a CryptoKit key. The software one is how tests run without an Enclave.
+nonisolated protocol PrekeyAgreement: DiffieHellmanKeyAgreement where PublicKey == P256.KeyAgreement.PublicKey {}
+
+extension SecureEnclave.P256.KeyAgreement.PrivateKey: PrekeyAgreement {}
+extension P256.KeyAgreement.PrivateKey: PrekeyAgreement {}
+
+/// A prekey's ML-KEM half as the record holds it: the wrapped seed, and the ID it was wrapped under (the 16 raw bytes
+/// of the key's own record ID; a last-resort key's is its own, not the derived one a bundle names).
+struct PrekeyKEMSeed: Equatable {
+    let sealedSeed: Data
+    let prekeyID: Data
+}
+
 /// One of our prekeys' private halves, as the receive path uses it.
 enum PrekeyPrivateKey {
     /// A keychain item: every prekey from before stage 1.
     case keychain(SecKey)
-    /// An Enclave key rebuilt from its blob in the contact's record (prekey continuity D9).
-    case enclave(SecureEnclave.P256.KeyAgreement.PrivateKey)
+    /// A CryptoKit key: an Enclave key rebuilt from its blob in the contact's record (prekey continuity D9), or a software
+    /// key in a test. `kem` is the key's ML-KEM half when the record holds one (`PQ_FORWARD_SECRECY.md` §3.5).
+    case enclave(any PrekeyAgreement, kem: PrekeyKEMSeed? = nil)
 }
 
 /// Where the receive path finds the private half of the prekey a bundle names, and destroys it once the bundle

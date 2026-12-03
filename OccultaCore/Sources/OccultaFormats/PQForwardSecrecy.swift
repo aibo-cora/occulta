@@ -49,6 +49,33 @@ public enum PQForwardSecrecy {
         return HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm), salt: salt, info: info, outputByteCount: 32)
     }
 
+    // MARK: - Which derivation a slot uses (§3.3)
+
+    /// What the receiver derives a slot's key with.
+    public enum SlotDerivation: Equatable {
+        /// Today's: the ECDH, with the pairing's exchange secrets when the mode has them.
+        case classical
+        /// §3.1's combiner, which adds the prekey's ML-KEM secret.
+        case kem
+        /// Neither: the slot is malformed and doesn't open.
+        case none
+    }
+
+    /// §3.3's table. The receiver decides from its own record, whether the key the slot names has an ML-KEM half, and
+    /// from the slot's `kemCiphertext`. Exactly one derivation follows, chosen before any key work, with no fallback
+    /// from one to the other:
+    ///
+    /// | half | field | |
+    /// |---|---|---|
+    /// | no | any | classical |
+    /// | yes | 1,568 bytes | kem |
+    /// | yes | absent | classical: the sender predates this design |
+    /// | yes | any other length | none |
+    public static func slotDerivation(keyHasKEMHalf: Bool, kemCiphertext: Data?) -> SlotDerivation {
+        guard keyHasKEMHalf, let kemCiphertext else { return .classical }
+        return kemCiphertext.count == Self.kemCiphertextSize ? .kem : .none
+    }
+
     // MARK: - The seed wrap (§3.5)
 
     /// The wrap of a prekey's 64-byte ML-KEM seed. The ECDH between the prekey's P-256 half and a throwaway point `R` is the

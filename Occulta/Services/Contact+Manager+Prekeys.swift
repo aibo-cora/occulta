@@ -299,20 +299,27 @@ final class SenderPrekeys: PrekeyPrivateKeys {
     }
 
     func privateKey(forPrekeyID prekeyID: String, contactID: String) -> PrekeyPrivateKey? {
-        if let blob = self.bookkeeper.blob(forPrekeyID: prekeyID, in: self.record) {
-            return (try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)).map(PrekeyPrivateKey.enclave)
+        if let key = self.bookkeeper.ownKey(forPrekeyID: prekeyID, in: self.record), let blob = key.blob {
+            return (try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob))
+                .map { PrekeyPrivateKey.enclave($0, kem: Self.kemSeed(of: key)) }
         }
         guard !self.legacyKeysDue else { return nil }
         return self.keychain.privateKey(forPrekeyID: prekeyID, contactID: contactID)
     }
 
     func lastResortKey(forPrekeyID prekeyID: String, ephemeralPublicKey: Data) -> (keyID: String, key: PrekeyPrivateKey)? {
-        guard let (keyID, blob) = self.bookkeeper.lastResort(
+        guard let own = self.bookkeeper.lastResortOwnKey(
                   matchingPrekeyID: prekeyID, ephemeralPublicKey: ephemeralPublicKey, in: self.record
               ),
+              let blob = own.blob,
               let key = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)
         else { return nil }
-        return (keyID, .enclave(key))
+        return (PrekeyBookkeeper.uuidString(own.id), .enclave(key, kem: Self.kemSeed(of: own)))
+    }
+
+    /// The key's ML-KEM half, wrapped under its own record ID.
+    private static func kemSeed(of key: PrekeyRecord.OwnKey) -> PrekeyKEMSeed? {
+        key.kemSealedSeed.map { PrekeyKEMSeed(sealedSeed: $0, prekeyID: key.id) }
     }
 
     func consume(prekeyID: String, contactID: String) {

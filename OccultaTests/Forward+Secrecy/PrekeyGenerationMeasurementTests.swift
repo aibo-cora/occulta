@@ -226,6 +226,36 @@ private func secureEnclaveAvailable() -> Bool {
         }
         report.append("3.  opening one slot, blob rebuilt + unwrap + decapsulation: \(Self.range(openRuns))")
 
+        // ── 3b. Opening through the receive path's own derivation (stage 4) ─
+        // The whole key for one slot, as `deriveInboundKey` takes it: blob rebuilt, the slot's ECDH, and for a half the
+        // second ECDH, the decapsulation and the combiner. The classical figure is what a slot to a key without a half costs.
+        let secrets = QuantumKeyMaterial(
+            encapsulatedSecret: Data(repeating: 1, count: 32), decapsulatedSecret: Data(repeating: 2, count: 32),
+            ourCiphertext: Data(), peerCiphertext: Data()
+        )
+        let crypto = Manager.Crypto()
+        let ephemeral = P256.KeyAgreement.PrivateKey().publicKey.x963Representation
+        var classicalSlotRuns: [Duration] = [], kemSlotRuns: [Duration] = []
+        for _ in 0..<runs {
+            for index in 0..<batch {
+                classicalSlotRuns.append(try self.clock.measure {
+                    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blobs[index])
+                    _ = crypto.deriveCryptoKitSlotKey(
+                        agreement: key, kem: nil, ephemeralPublicKey: ephemeral, kemCiphertext: nil, quantumMaterial: secrets
+                    )
+                })
+                kemSlotRuns.append(try self.clock.measure {
+                    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blobs[index])
+                    _ = crypto.deriveCryptoKitSlotKey(
+                        agreement: key, kem: PrekeyKEMSeed(sealedSeed: halves[index].sealedSeed, prekeyID: ids[index]),
+                        ephemeralPublicKey: ephemeral, kemCiphertext: ciphertexts[index], quantumMaterial: secrets
+                    )
+                })
+            }
+        }
+        report.append("3b. a slot's key, key without a half (today's): \(Self.range(classicalSlotRuns))")
+        report.append("3c. a slot's key, key with a half (§3.1, receive path): \(Self.range(kemSlotRuns))")
+
         // ── 4. Sending: one encapsulation, one filler ────────────────────
         var encapsulateRuns: [Duration] = [], fillerRuns: [Duration] = []
         for _ in 0..<runs {
