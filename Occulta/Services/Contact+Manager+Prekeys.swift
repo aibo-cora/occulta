@@ -23,6 +23,13 @@ enum NextSendSecrecy: Equatable {
     case longTerm
 }
 
+/// The next send's key path and whether it is sealed to a key with an ML-KEM half (`PQ_FORWARD_SECRECY.md` §7.5).
+struct NextSend: Equatable {
+    let secrecy: NextSendSecrecy
+    /// Only ever true for a one-time or last-resort key, never for the long-term path.
+    let quantumResistant: Bool
+}
+
 extension ContactManager {
 
     // MARK: - Load and store
@@ -70,15 +77,35 @@ extension ContactManager {
     /// keys. Read by the compose indicator (D2). Per contact and never per depth, so a coerced duress session sees what
     /// any depth would.
     func nextSendSecrecy(for identifier: String) -> NextSendSecrecy {
+        self.nextSend(for: identifier).secrecy
+    }
+
+    /// The next send's key path, and whether it is sealed with §3.1, which the compose indicator marks Quantum-Resistant
+    /// (`PQ_FORWARD_SECRECY.md` §7.5).
+    ///
+    /// It makes the choice by running the send's own: the same functions on a copy of the record that is never written, with
+    /// the same `canSealKEM` and the same group-format gate. So it can't mark a key the send would skip, and can't mark a send
+    /// that would seal classically: a key it reports with a half is the key `takeInboundPrekey` hands the send. Nothing in it
+    /// reads the Secure Mode depth, so the same contact state gives the same answer at every depth.
+    func nextSend(for identifier: String) -> NextSend {
         guard let contact = try? self.fetchContact(by: identifier),
-              let record = try? self.prekeyRecord(for: contact) else { return .longTerm }
-        // Keys a send would drop (not points on the curve) don't count: it would not use them (Bug 204).
-        if record.inboundBatches.contains(where: { $0.keys.contains { PrekeyBookkeeper.loads($0.publicKey) } }) { return .forwardSecret }
-        if let lastResort = record.inboundLastResort, PrekeyBookkeeper.loads(lastResort.publicKey),
-           Self.resolveTargetVersion(for: contact, using: Manager.Crypto()).supportsGroups {
-            return .temporaryKey
+              let record = try? self.prekeyRecord(for: contact) else { return NextSend(secrecy: .longTerm, quantumResistant: false) }
+
+        // The send's gates (`encryptBundle`, `sendCardBundle`): a card conversation is always in the group format, and so
+        // can use a last-resort key; any other contact must be at the group tier.
+        let groupFormat = contact.cardState.isCardContact || Self.resolveTargetVersion(for: contact, using: Manager.Crypto()).supportsGroups
+        let canSealKEM = groupFormat && Self.canSealKEM(quantumMaterial: self.quantumMaterialForSend(to: contact))
+
+        var scratch = record   // the send takes its key out of the record; this copy is thrown away
+        let bookkeeper = PrekeyBookkeeper()
+        // Keys a send would drop (not points on the curve) or skip (a half it can't seal to) don't count (Bug 204).
+        if let key = bookkeeper.takeInboundPrekey(from: &scratch, contactID: contact.identifier, canSealKEM: canSealKEM) {
+            return NextSend(secrecy: .forwardSecret, quantumResistant: key.kemPublicKey != nil)
         }
-        return .longTerm
+        if groupFormat, let key = bookkeeper.lastResortPrekey(in: scratch, contactID: contact.identifier, canSealKEM: canSealKEM) {
+            return NextSend(secrecy: .temporaryKey, quantumResistant: key.kemPublicKey != nil)
+        }
+        return NextSend(secrecy: .longTerm, quantumResistant: false)
     }
 
     /// The batch to attach to every message to the contact until they use a key from it, in wire form.

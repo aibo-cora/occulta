@@ -1827,7 +1827,7 @@ extension ContactManager {
     ///
     /// - `requireQuantum`: when `true`, throws `trusteeLacksQuantumMaterial` if the
     ///   contact has no quantum key material. Shard mode always passes `true`.
-    private func resolveKeyMaterial(for contact: Contact.Profile, requireQuantum: Bool = false) throws -> (recipientMaterial: Data, quantumMaterial: QuantumKeyMaterial?) {
+    fileprivate func resolveKeyMaterial(for contact: Contact.Profile, requireQuantum: Bool = false) throws -> (recipientMaterial: Data, quantumMaterial: QuantumKeyMaterial?) {
         let cryptoOps = Manager.Crypto()
         
         guard
@@ -1863,6 +1863,17 @@ extension ContactManager {
     /// - Throws: `quantumKeyMaterialCorrupted` if the stored ciphertext exists but
     ///   cannot be decoded. A missing field (`nil`) is not an error — it simply means
     ///   no quantum material was exchanged and classical derivation should be used.
+    /// The exchange secrets a send to `contact` seals with: a card conversation's own, held in its state, and otherwise the
+    /// pairing's from the contact's current key. What `encryptBundle` and `sendCardBundle` read, so the indicator reads the
+    /// same.
+    func quantumMaterialForSend(to contact: Contact.Profile) -> QuantumKeyMaterial? {
+        switch contact.cardState {
+        case .conversation(_, _, _, _, let held, _, _): return held
+        case .empty:                                    return try? self.resolveKeyMaterial(for: contact).quantumMaterial
+        default:                                        return nil
+        }
+    }
+
     /// Whether a batch of ours for `sender` carries ML-KEM halves: this phone has ML-KEM and the pairing holds exchange
     /// secrets (`PQ_FORWARD_SECRECY.md` §7.1). Nothing about the contact's build or the Secure Mode depth is in it.
     fileprivate func issuesHalves(to sender: Contact.Profile, using cryptoOps: Manager.Crypto) -> Bool {

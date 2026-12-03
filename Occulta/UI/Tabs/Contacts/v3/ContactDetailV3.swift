@@ -24,6 +24,7 @@ struct ContactDetailV3: View {
     @State private var composeVM: ComposeViewModel
     @State private var draftStore = DraftStore()
     @State private var secrecy: NextSendSecrecy?
+    @State private var quantumResistant = false
 
     init(identifier: String) {
         self.identifier = identifier
@@ -99,6 +100,7 @@ struct ContactDetailV3: View {
                             headerRight:     "→ TO \(self.givenName.uppercased())",
                             encryptLabel:    "Encrypt",
                             secrecy:         self.secrecy,
+                            quantumResistant: self.quantumResistant,
                             recipientName:   self.givenName,
                             onEncrypt:       { await self.composeVM.encrypt(contactManager: cm, shardCustodyManager: scm) }
                         )
@@ -138,7 +140,9 @@ struct ContactDetailV3: View {
         .onChange(of: self.composeVM.messages)  { _, _ in self.scheduleDraftSave() }
         // Decrypts the 16 KB prekey record, so only when what it reads changes, not on every keystroke.
         .onChange(of: [self.profile?.prekeyRecordEncrypted, self.profile?.maxBundleVersion], initial: true) {
-            self.secrecy = self.profile.map { self.contactManager.nextSendSecrecy(for: $0.identifier) }
+            let next = self.profile.map { self.contactManager.nextSend(for: $0.identifier) }
+            self.secrecy = next?.secrecy
+            self.quantumResistant = next?.quantumResistant ?? false
         }
         .onDisappear {
             Task {
