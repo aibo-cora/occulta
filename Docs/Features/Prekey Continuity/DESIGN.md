@@ -668,7 +668,9 @@ contact below the group format shows the long-term state, since that is what the
 The description is plain language, with no claim beyond what the mode delivers (register §E). The state is
 per contact and doesn't depend on depth, so a coercer at the compose screen learns at most that the contact
 hasn't sent a batch recently, which today's amber state already shows. It is designed together with v2.0.0
-step 7, which adds post-quantum status to the same indicator.
+step 7, which adds post-quantum status to the same indicator. *2026-12-03:* the green and blue states gain a "Quantum-Resistant"
+mark, signed off with the proposed post-quantum forward secrecy (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §7.5,
+D-PQ10).
 
 All new state lives in the contact's encrypted record. Nothing goes to `UserDefaults`, the filesystem, or any
 other OS store (v2.0.0 step 9).

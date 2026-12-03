@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but twelve are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but thirteen are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -406,6 +406,30 @@ both phones. So:
 - **After the phone reaches iOS 26,** a pairing gets ML-KEM halves only once it has exchange ML-KEM secrets, which
   today means a new in-person exchange. Nothing else about such phones changes here.
 
+### 7.5 The compose indicator
+
+**Decided 2026-12-03 (D-PQ10), wording signed off the same day.** `SecrecyIndicator` (Prekey Continuity §7) gains a
+post-quantum mark. It shows when the key the next send will be sealed to has an ML-KEM half and this phone can seal to
+it with §3.1. `ContactManager.nextSendSecrecy(for:)` already chooses as `encryptBundle` does, so it reports the mark
+from the same choice, including §3.3's sender rule: a key the sender would skip isn't the key it predicts.
+
+| State | Label | Description (the added sentence in bold) |
+|---|---|---|
+| Green, one-time key with an ML-KEM half | Single View · Forward Secret · Quantum-Resistant | Once {Name} opens it, {Name}'s phone can no longer open saved copies. **That holds even against a future quantum computer.** |
+| Blue, last-resort key with an ML-KEM half | Multiple Views · Temporary Key · Quantum-Resistant | This message can be opened by anyone who gets into {Name}'s device for 30 days or more, until the temporary key expires. Wait for {Name}'s reply before sending anything sensitive. **After that, saved copies stay closed even to a future quantum computer.** |
+
+- **No new colour.** The mark is the label's third segment and one sentence; each state keeps its colour.
+- **Amber is never marked.** A long-term slot has no prekey, so no per-message ML-KEM (§8).
+- **States without the mark keep today's wording,** which stays true. Showing a contact's post-quantum status as such,
+  and refusing classical-only sends, is still v2.0.0 hardening step 7. Whatever step 7 shows must agree with this mark.
+- **Why these words.** "Quantum-Resistant", not "Quantum-Safe": NIST's term, and no promise beyond §11 4.7, which
+  leaves post-quantum authentication after a seized phone out. The added sentences extend the existing claim
+  ("{Name}'s phone can no longer open saved copies") and so keep its caveat: an image taken before the message was
+  opened still works (D9, finding 2).
+- **Depth.** The mark depends only on the contact's keys and this phone's ML-KEM, never on the depth, and shows only
+  for a contact the depth shows. Someone holding the unlocked phone learns whether that contact's keys carry ML-KEM,
+  which reflects the contact's build and when the pair met, not the depth.
+
 ---
 
 ## 8. Pair keys, the routing key and last-resort keys
@@ -486,8 +510,8 @@ Nothing here may differ in size, presence or timing with the Secure Mode depth.
 - **The receive steps are the same at every depth:** choosing the derivation from the record and the slot,
   decapsulating and consuming. The depth gate stays where it is, in `buildOwnedBasket`, after all of them.
 
-**The compose indicator**, if it gains a post-quantum state (D-PQ10), must not depend on depth, as Prekey Continuity
-§7 requires of the indicator now.
+**The compose indicator's post-quantum mark** (§7.5) doesn't depend on depth, as Prekey Continuity §7 requires of
+the indicator now.
 
 ---
 
@@ -716,7 +740,10 @@ SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnloc
   - A second launch rewrites nothing.
 - **Pairing exchange.** A first batch with halves installs. A swapped half in the exchange makes the words differ.
 - **Depth.** At every depth, the receive path runs the same steps, generates the same batch and writes records of the
-  same size. The indicator (if D-PQ10 adds a state) resolves the same.
+  same size. The indicator, its post-quantum mark included, resolves the same.
+- **Indicator mark.** The mark shows exactly when the bundle that send produces seals the recipient's slot with §3.1:
+  green and blue with and without an ML-KEM half, a sender without a provider or static secrets (which skips such
+  keys), and amber, which is never marked. The wording matches §7.5's table.
 - **The §1 adversary, simulated.**
   - The test hands an "attacker" the recorded bundle, the static secrets, both long-term keys and the classical `ecdh`
     (as if P-256 were broken), but not `ssKEM`. After the open deletes the halves, the attacker can't derive the slot
@@ -751,6 +778,7 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ8,** by keeping the usual refill trigger;
 - **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open;
 - **D-PQ13,** by extending Bug 168's acceptance;
+- **D-PQ10,** by adding the post-quantum mark to the indicator, wording signed off;
 - **D-PQ14,** by issuing ML-KEM halves whatever the contact's build.
 
 Nothing else below is accepted.
@@ -766,7 +794,7 @@ Nothing else below is accepted.
 | D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Decided 2026-12-03: keep them (§3.2). They are the only post-quantum authentication of the pairing: without them, a quantum adversary who learned our prekey public keys could build a slot that opens. They are also a second PQ secret. Halves go only to pairings that hold them (§7.1). |
 | D-PQ8 | **How fast a pair moves to PQ keys.** | Decided 2026-12-03: the first batch after the migration pass is made at the usual refill trigger (§7.2). The contact uses keys oldest first, so it reaches that batch after its older keys whenever the batch arrives; making it earlier would only make it ride more messages, at about 45 KB each. Taking the PQ keys first was rejected: it breaks the retirement rule of Prekey Continuity §3.1. |
 | D-PQ9 | **Batch-carrying slots grow by about 45 KB.** | Decided 2026-12-03, for this design: leave it. Today they are already larger than other slots; this design widens the difference in bytes but reveals nothing new, and doesn't depend on depth. Rejected here: padding every slot to batch size (about +48 KB a slot, the only option that closes the signal) and a binary slot encoding (a wire change of its own). Whether to close the signal itself stays **open, needs a decision**, outside this design. |
-| D-PQ10 | **The compose indicator.** | Whether it shows post-quantum forward secrecy (v2.0.0 step 7), and the wording. It must not depend on depth, and must claim no more than §11 4.7 allows. |
+| D-PQ10 | **The compose indicator.** | Decided 2026-12-03, wording signed off the same day: a "Quantum-Resistant" label segment and one added sentence on the green and blue states when the next send's key has an ML-KEM half (§7.5). Leaving it to v2.0.0 step 7 was rejected. |
 | D-PQ11 | **Card bootstrap.** | Keep Carol's introduction batch P-256 only (§7.3), or give it ML-KEM halves, which would put a second ciphertext into Bob's bootstrap slots. |
 | D-PQ12 | **Release and tier number.** | Decided 2026-12-03: no new tier (§7.1). The release that ships this design is still the owner's to choose, but no app version is tied to it. |
 | D-PQ13 | **This phone going back to an older build after the migration pass.** | Decided 2026-12-03: covered by Bug 168's acceptance, for TestFlight and sideload users only. The older build can't read the larger record and starts it over, the loss Bug 168 already causes on any downgrade (§9, step 6). |
