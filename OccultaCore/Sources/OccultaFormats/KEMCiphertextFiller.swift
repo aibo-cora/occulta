@@ -65,15 +65,22 @@ public enum KEMCiphertextFiller {
     }
 
     /// FIPS 203 `ByteEncode_d` for `d < 12`: each value's `d` bits, least significant first, packed into bytes from bit 0.
+    /// Whole values at a time through a bit buffer, which gives the bytes the bit-by-bit packing gave (`packing` pins them).
     static func encode(_ values: [UInt16], bits: Int) -> Data {
-        var out = [UInt8](repeating: 0, count: (values.count * bits + 7) / 8)
-        var position = 0
+        var out = [UInt8]()
+        out.reserveCapacity((values.count * bits + 7) / 8)
+        var buffer: UInt32 = 0
+        var held = 0
         for value in values {
-            for bit in 0..<bits {
-                if (value >> UInt16(bit)) & 1 == 1 { out[position >> 3] |= 1 << UInt8(position & 7) }
-                position += 1
+            buffer |= UInt32(value) << UInt32(held)
+            held += bits
+            while held >= 8 {
+                out.append(UInt8(truncatingIfNeeded: buffer))
+                buffer >>= 8
+                held -= 8
             }
         }
+        if held > 0 { out.append(UInt8(truncatingIfNeeded: buffer)) }
         return Data(out)
     }
 }
