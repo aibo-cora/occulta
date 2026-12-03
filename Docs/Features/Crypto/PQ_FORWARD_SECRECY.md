@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but eleven are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but twelve are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -369,7 +369,7 @@ version.
 Otherwise the batch is P-256 only, as today. The rule is evaluated per batch, and a batch never mixes the two. The
 contact's build is not part of it. So a contact still on an older build, with exchange ML-KEM secrets from an
 exchange on iOS 26, gets ML-KEM halves that it ignores until it updates. That costs about 45 KB in each slot carrying
-a batch to them, plus the halves' record space until the sweep. Holding back from such contacts was
+a batch to them, and the halves sit in their record, which is a fixed size anyway. Holding back from such contacts was
 rejected (D-PQ14).
 
 ### 7.2 Older contacts
@@ -453,7 +453,7 @@ No message may become unopenable, and nothing already stored changes meaning.
 6. **Downgrade.** An older build expects 16 KiB, reads the new record as malformed, and treats it as unreadable. The
    keys held from that contact, and the messages sealed to ours, are lost until the next long-term message. Bug 168's
    mechanism deletes prekey records on a downgrade anyway, and D6 accepted that for TestFlight and sideload users.
-   This adds no new kind of loss, but D-PQ13 asks whether the acceptance covers it.
+   This adds no new kind of loss, and Bug 168's acceptance covers it (D-PQ13, decided).
 
 **Tests for the migration** are in §12.
 
@@ -750,6 +750,7 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ7,** by keeping the exchange ML-KEM secrets in the key;
 - **D-PQ8,** by keeping the usual refill trigger;
 - **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open;
+- **D-PQ13,** by extending Bug 168's acceptance;
 - **D-PQ14,** by issuing ML-KEM halves whatever the contact's build.
 
 Nothing else below is accepted.
@@ -768,5 +769,5 @@ Nothing else below is accepted.
 | D-PQ10 | **The compose indicator.** | Whether it shows post-quantum forward secrecy (v2.0.0 step 7), and the wording. It must not depend on depth, and must claim no more than §11 4.7 allows. |
 | D-PQ11 | **Card bootstrap.** | Keep Carol's introduction batch P-256 only (§7.3), or give it ML-KEM halves, which would put a second ciphertext into Bob's bootstrap slots. |
 | D-PQ12 | **Release and tier number.** | Decided 2026-12-03: no new tier (§7.1). The release that ships this design is still the owner's to choose, but no app version is tied to it. |
-| D-PQ13 | **This phone going back to an older build after the migration pass.** | The older build can't read the larger record, so held keys and messages sealed to ours are lost until the next long-term message (§9, step 6). Whether D6's acceptance (TestFlight and sideload only) covers it. |
+| D-PQ13 | **This phone going back to an older build after the migration pass.** | Decided 2026-12-03: covered by Bug 168's acceptance, for TestFlight and sideload users only. The older build can't read the larger record and starts it over, the loss Bug 168 already causes on any downgrade (§9, step 6). |
 | D-PQ14 | **Issuing ML-KEM halves to contacts still on an older build.** | Decided 2026-12-03: issue them (§7.1). It is one rule, and a contact goes to §3.1 as soon as it updates and reaches those keys. The cost is about 45 KB on at most about 5 messages per refill, until the contact updates; the record is a fixed size, so it costs no space. Holding back until a slot from them carries `kemCiphertext` was rejected: about one refill cycle slower, and a new per-contact flag. |

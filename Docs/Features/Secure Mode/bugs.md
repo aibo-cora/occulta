@@ -13734,7 +13734,9 @@ None yet.
 
 **Status:** Accepted, 2026-10-16 (owner's decision), for TestFlight and sideload users. Found the same day while
 checking Prekey Continuity D6's premise on a simulator. The acceptance covers the prekey refactor only. The
-passphrase migration's downgrade is a separate question (see "Fix" below).
+passphrase migration's downgrade is a separate question (see "Fix" below). *2026-12-03:* extended to the larger prekey record proposed for
+post-quantum forward secrecy, which an older build can't read either (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md`
+D-PQ13); it loses nothing this bug doesn't already lose.
 
 **Target:** `v2.0.0`. Present since prekey continuity stage 1, merged into `release/v2.0.0` with PR #110.
 
