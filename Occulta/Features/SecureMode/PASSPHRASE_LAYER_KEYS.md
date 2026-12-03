@@ -203,6 +203,10 @@ Q          = P256.KeyAgreement.PrivateKey(rawRepresentation: s).publicKey
 layerKey_D = HKDF-SHA256(IKM: s ‖ ECDH(SE_priv, Q), …) — one Enclave key per install
 ```
 
+*2026-12-03 (rollout §6, 15a, reversed; `decisions.md`, 2026-12-03):* `SE_priv` is a CryptoKit Enclave blob in the
+app container beside the store, not a keychain item, created with the store. It opens only the store and goes with
+it, so nothing of it outlives the app to date the opt-in.
+
 Each attempt is one PBKDF2 run and one Enclave call, then a trial open of the 32 header slots (§2,
 2026-10-15), which is cheap. *(Superseded 2026-10-29: no header slots. The KDF input is the phrase's word
 indices, not text. Unlock derives one key and trial-decrypts the contact and group records whole, so the
@@ -352,8 +356,15 @@ open items were decided 2026-11-28, as listed there.
   install opted in, not how many spaces it holds (rollout §3.2); until an install opts in, it keeps today's store, whose
   PIN layers are as exposed to an examiner with code execution on the phone as today's device-bound keys are (Bug 119;
   rollout summary).
-- *Open, needs a decision:* the across-images limit above (Bug 120); when today's store is retired for installs that
-  never opt in (rollout summary).
+- *Stated limits, decided 2026-12-03:* one person paired in two spaces holds the same identity key in both records,
+  so their phone shows both pairings are yours (rollout §6, 15b); an introduction card's conversation keeps the card
+  key's fingerprint (rollout §8, 30); an examiner with a file image sees the old store beside the new one until the
+  real user finishes an 8a migration (rollout §3.1). Pairings made on 2.0.1 to 2.0.4 get the same re-pair note as
+  older ones (rollout §8, 31).
+- *Open, needs a decision:* the across-images limit above (Bug 120; *2026-12-03:* still open, and rewriting random
+  noise rows each session doesn't close it, since an often-edited row changes again and again); when today's store is
+  retired for installs that never opt in (rollout summary; *2026-12-03:* decided while planning the release after
+  2.1.0, since with no telemetry the opt-in count can't be known).
 
 **Waiting on a measurement, the outcome decided:** the unlock cost, on a spare iPhone 11 (rollout decision 6); the
 write-order test, and the row size's number, both on the Simulator.

@@ -2,8 +2,9 @@
 
 **Status:** ~~Proposed, 2026-10-19.~~ **Decided, not built** (2026-11-28, by the owner). Proposed 2026-10-19; the
 owner went through §8 on 2026-10-19, and again from 2026-10-29 after the brainstorm of 2026-10-27 to 29 (§1.5), through
-2026-11-28. Each decision is marked where it applies and logged in `decisions.md`. Still open: Bug 120, and when
-today's store is retired (below). Waiting on a measurement: the three listed below, each with its outcome decided.
+2026-11-28, and the items left open on 2026-12-03. Each decision is marked where it applies and logged in
+`decisions.md`. Still open: Bug 120, and when today's store is retired, which is decided while planning the release
+after 2.1.0 (below). Waiting on a measurement: the three listed below, each with its outcome decided.
 
 **Decided 2026-10-19:**
 - 2, direct derivation;
@@ -195,6 +196,29 @@ passphrase is opt-in, 2026-11-28"), each taken alone:
 word list, 2026-11-28"; §2.2). An in-app QWERTY keyboard, then a list of up to 16 words to tap, about 31 taps a
 phrase instead of 37. It supersedes 13a; the words on screen while typing are accepted. VoiceOver (13b) stands.
 
+**Decided 2026-12-03 by the owner: the items still open** (`decisions.md`, "The passphrase design's open
+decisions, 2026-12-03"), one at a time:
+- **The phrase in screenshots, recordings and mirroring** (UX finding 8; §2.2): the words are kept out of captures
+  on the setup screen and every entry screen, with detection behind it.
+- **The lock screen while PIN and phrase paths coexist** (8a; §3.1): "Use an old PIN" on every install made before
+  2.1.0 that has opted in, until today's store is retired, so a decoy's Migrate Now shows nothing a PIN-only
+  install's doesn't.
+- **"Drop that layer" at a decoy** (§8, item 8; §3.1): only the real depth can finish the migration, and the drop
+  appears only in its sitting.
+- **A file refused in the wrong space** (UX finding 15; §8, item 24): Occulta keeps no copy; the refusal screen
+  offers "Save a copy to Files" in every space.
+- **The phrase key** (§6, 15a, reversed): an Enclave blob in the app container, so nothing of it outlives the app.
+- **One identity key across a person's pairings in two spaces** (§6, 15b): a stated limit, in step 16's guidance.
+- **Pairings made on 2.0.1 to 2.0.4** (§8, 31): the same re-pair note as pairings made before 2.0.1.
+- **Introduction cards' routing switch** (§8, 30): a stated limit for 2.1.0.
+- **When today's store is retired:** still open, but decided while planning the release after 2.1.0; the app sends
+  no telemetry, so the opt-in count the earlier wording waited for can't be known.
+- **Stage 6's screens** (UX findings 5d, 7, 9, 10, 12, 13, 14, 16, 17; §2.2, §7.2): "Add another space",
+  "Erase this data", "Remove the lock" and "Set a new phrase", "Forgot your phrase?", the accessibility table, a
+  "hear it" button and an install-wide key layout, a clear-all with no reveal, the copy sweep and the numbered word
+  column with no "Show new words".
+- **Bug 120** stays open (§5).
+
 **Waiting on a measurement, each with its outcome decided:** the unlock cost (the spare iPhone 11, decision 6, with
 the measuring app updated to the decided row size), the write-order test (stage 0, on the Simulator) and the row
 size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the spare phone).
@@ -202,18 +226,15 @@ size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the
 **Open, needs a decision:** none of stage 2's list. Still open:
 - Bug 120's across-images limit, with no fix known;
 - **when today's store and its code are retired** (raised 2026-11-28 by nobody-moves-until-they-act). Until then every
-  install made before 2.1.0 that hasn't opted in keeps it. Retiring it means doing something about those installs:
-  required setup at that release, which brings back finding 1 at a later moment, or the PIN path kept for good. To be
-  decided after 2.1.0 ships, with how many installs have opted in known. Whatever it is must be the same for every
-  install, so the retirement marks no one;
-- **pairings made on 2.0.1 to 2.0.4** (raised 2026-11-29; §8, items 30 and 31): whether they get the same re-pair note
-  as pairings made before 2.0.1;
-- **the phrase key's creation date** (raised 2026-11-29; §6, 15a): created at opt-in, it would date the opt-in, and it
-  outlives the app;
-- **one identity key across a person's pairings in two spaces** (raised 2026-11-29; §6, 15b): that person's phone
-  holds it in two records, and Settings shows its hash in every space;
-- **what "drop that layer" drops when chosen at a decoy** (raised 2026-11-29; §8, item 8): the choice is offered at
-  every depth, and it must never reach the real layer.
+  install made before 2.1.0 that hasn't opted in keeps it, and every one that has keeps "Use an old PIN" (§3.1).
+  Retiring it means doing something about those installs: required setup at that release, which brings back finding
+  1 at a later moment, or the PIN path kept for good. ~~To be decided after 2.1.0 ships, with how many installs have
+  opted in known.~~ *2026-12-03: decided while planning the release that follows 2.1.0, whatever its number; the app
+  sends no telemetry, so the opt-in count can't be known.* Whatever it is must be the same for every install, so the
+  retirement marks no one.
+- ~~**pairings made on 2.0.1 to 2.0.4**; **the phrase key's creation date**; **one identity key across a person's
+  pairings in two spaces**; **what "drop that layer" drops when chosen at a decoy**~~ (raised 2026-11-29). *Decided
+  2026-12-03 (above).*
 
 The three gaps the opt-in raised were decided 2026-11-28 (above). Stage 2's other part, the model sweep for requirement 5, is still to do (§7.2),
 and so is item 24's check against the long-term slot's derivation.
@@ -306,7 +327,10 @@ change reseals each space at its next unlock** (`decisions.md`, 2026-11-15).
 **Changed 2026-11-28 by the owner (opt-in, the UX review §F, 4b; summary):** the old store is deleted at the first
 cold-launch unlock after setup that opens a space with content, not when the reseal verifies, on every install:
 nothing moves before an install opts in, so every migration starts from it. No progress record is kept: the only state
-is that the old store still exists. Under 8a it still waits for every layer, migrated or dropped. Until that unlock the
+is that the old store still exists. Under 8a it still waits for every layer, migrated or dropped. *2026-12-03 (§3.1):
+4b applies per layer: a migrated layer leaves the old store at the first cold-launch unlock of its own space with
+content, and the file goes when none is left; the space holds the link to its old layer in its sealed manifest row
+until then, the one exception to "no progress record".* Until that unlock the
 old data is as readable as it is today; under duress layers the first cold unlock may use a decoy's phrase, which
 proves only that phrase.
 
@@ -377,6 +401,10 @@ identifies duress.
   phrase is asked, so the user's other spaces can't be opened until the lock is turned on again.
 - **7c: no new depth.** Lock-on reseals the current space under a new phrase, exactly as an ordinary install's
   lock-on does, so there is nothing to make identical.
+  - *2026-12-03, the controls (UX finding 10; `decisions.md`, 2026-12-03):* two actions, not a switch: **"Remove the
+    lock"** and **"Set a new phrase"**, each stating its cost ("The old phrase will stop working", "You will learn 7
+    new words"). After a new phrase the screen says the previous one now opens an empty space. The reseal shows
+    progress and can't be cancelled. The same words at every space and on every install.
 - **7d: migration only.** The old store's PIN list and `coercerBaseDepth` still name coercer-created layers, so
   they are dropped at setup with the contacts they created. After migration a coercer-created space is just
   another space, which the app can't list or drop.
@@ -747,6 +775,41 @@ dictation and no third-party keyboard. Spec §4 requires this whichever way the 
 app-switcher snapshot. *2026-11-12:* only with Secure Mode active (Bug 222); the cover must be on every install
 (§8, 31). *Fixed in 2.0.2: the cover goes up on every install, and the design keeps it.*
 
+**Screenshots, recordings and mirroring. Decided 2026-12-03 by the owner** (UX review finding 8; `decisions.md`,
+2026-12-03). The phrase leaves the phone through the screen on the setup screen, which shows it whole, and on every
+entry screen, whose prefix and word list rebuild it. A screenshot or recording lands in Photos and, with iCloud Photos
+on, on every device on the account: the phrase, a forensic artefact, and, for screenshots of several setup screens, a
+count of spaces that nothing else on the phone gives. The onlooker and the written copy (above, and step 16) are the
+other routes, and neither syncs off the phone.
+- **Kept out of captures.** On the setup screen and every entry screen (the ladder and the lock screen) the words, the
+  prefix and the list are drawn inside a secure text field's layer, which iOS leaves out of screenshots and screen
+  recordings.
+- **Detection behind it,** in case an iOS release changes that undocumented behaviour: while the screen is recorded
+  or mirrored (`sceneCaptureState`, iOS 17+) the words are hidden and the entry pane reads "Stop screen recording or
+  mirroring to enter your phrase"; after `userDidTakeScreenshotNotification` a notice gives the steps to remove it
+  (Photos, then Recently Deleted), and on the setup screen offers a new phrase, since nothing is written yet; a
+  "Cover the words" button on the setup screen; setup copy that a screenshot is no place to keep a phrase.
+- **Nothing records that a capture happened.** The notice is shown and gone. The screens are the same in every space.
+- **Checked by hand** each release: the manual checklist screenshots the setup and entry screens once, since no test
+  can prove the layer behaviour on every iOS version.
+- **Cost:** someone who relies on mirroring can't type a phrase while it is on; the copy says so (UX finding 13).
+
+**The rest of the entry screen, decided 2026-12-03** (UX findings 5d, 13, 14, 17):
+- **A clear-all** beside Undo word. **No press-and-hold** to show the entered words: it would put the whole phrase on
+  screen, and a slip costs only a retry, since a wrong phrase opens an empty space.
+- **Accessibility,** the UX review's finding 13 table: a notice when VoiceOver speaks through the built-in speaker
+  (not a block), "word 3 of 7 entered" on each word, Move up and Move down actions on the ladder, Dynamic Type to a
+  limit and then a larger-key layout, dot state shown by shape and not colour alone, a hardware keyboard (letters
+  only, under the same rules), Switch Control and Voice Control labels on every key, and left to right in every
+  language for the dots and the ladder.
+- **A "hear it" button** on the setup and ladder screens, through on-device speech, with the headphones advice;
+  nothing is stored.
+- **The key layout** (QWERTY, AZERTY, QWERTZ) is one install-wide choice in Settings, kept in the install-wide state
+  under the device-only key, since the lock screen needs it before any space opens. It isn't detected: iOS doesn't
+  expose the hardware layout reliably. No swaps (2026-11-28) and no translations.
+- **The generated words** show as a numbered column. There is no "Show new words": a phrase stays exactly as drawn,
+  except the new one offered after a screenshot.
+
 ### 2.3 Generator
 
 Generation needs four changes. `Manager.PassphraseGenerator.generate` defaults to 5 words, and its
@@ -757,6 +820,7 @@ Generation needs four changes. `Manager.PassphraseGenerator.generate` defaults t
 - **Skip the 4 hyphenated words**, so the keyboard needs letters only. That costs 0.0007 bits per word.
 - **A separate function.** `generate(sharedKey:)` produces the key-exchange comparison words. Those must stay
   byte-identical, or an older peer shows different words.
+- *2026-12-03 (UX finding 17):* the new function's doc comments are written in full; today's are placeholders.
 
 ### 2.4 Option: a list with unique short prefixes
 
@@ -839,11 +903,44 @@ that opens a space with content (4b, §1.2).
   (`secureMode` is on in the shipped `features.plist`): at a duress layer it shows "Activate Secure Mode", as an
   install without layers does (`Settings.swift:250`). The offer sits beside it, the same everywhere. After opting in,
   further spaces come from "add a space" (UX review finding 7). An install made on 2.1.0 has no PIN path.
+  *2026-12-03:* "Add another space" in Settings → Security, on every install with the lock on, in every space. It runs
+  the first setup's flow (generate, show under §2.2's capture rule, ladder, write with the space's manifest row). Its
+  copy says a made-up phrase typed at the lock screen opens an empty space, which is not a protected one, and asks for
+  a contact or note in the new space (P15); a contact can be added by hand in a fresh space, with no pairing. The entry
+  says only that the feature exists; its writes are within Bug 120 (§5).
 - **What this shows.** Until an install acts, its files and Settings are what they are today, the same with or without
   a lock or layers. After it opts in, the files show it, as the lock screen does (gap 2, a stated limit). To an
   examiner with code execution on the phone, the PIN layers stay as exposed as today's device-bound keys are (Bug 119).
-- **The lock screen while both paths exist** (8a, a Secure Mode install mid-setup) is left to stage 6 (UX review,
-  finding 11).
+- ~~**The lock screen while both paths exist** (8a, a Secure Mode install mid-setup) is left to stage 6 (UX review,
+  finding 11).~~
+- **The lock screen while both paths exist. Decided 2026-12-03 by the owner** (`decisions.md`, 2026-12-03). After a
+  coercer's Migrate Now at a decoy, a lock screen that still took a PIN where a PIN-only install's no longer does would
+  tell them other layers exist. So every install made before 2.1.0 that has opted in has **"Use an old PIN"** on its
+  lock screen, until today's store is retired, the same on all of them.
+  - With no old store behind it, a PIN fails exactly as a wrong PIN does today: the same wait, the same message, and
+    nothing stored differently. It has the same attempt limits as today's PIN lock screen.
+  - With the old store, a PIN opens its layer as today, where the real depth offers to finish (below).
+  - **4b applies per layer.** A migrated layer's old copy and its PIN leave the old store at the first cold-launch
+    unlock of its own new space with content; the old store file goes when no layer is left in it (§1.2). Without
+    this, a decoy's old PIN would still open its old copy after that unlock on an 8a install, where a PIN-only
+    install's fails, which is the same tell. The migrated space knows its old layer by a field in its own sealed
+    manifest row (§8, 28), cleared when the layer is released: inside the space, unreadable and uncountable without
+    its phrase. It is the one exception to "no progress record".
+  - What it shows: that the install predates 2.1.0. It reverses "no PIN path after opting in" for those installs
+    only, as an entry that opens nothing once the old store is gone.
+  - Left: an examiner with a file image sees the old store beside the new one until the real user finishes, within
+    today's exposure; a stated limit until then.
+  - Not chosen: a PIN/phrase switch only while layers remain (the tell above); the entry in Settings in every space
+    (the same fact, one step deeper).
+- **"Drop that layer" and who finishes. Decided 2026-12-03 by the owner** (§8, item 8):
+  - **Only the real depth can finish the migration.** Nothing done at a decoy, its own setup included, makes the old
+    store deletable (4b). The app knows which depth it is at and shows nothing of it.
+  - **The drop appears only in the real depth's sitting** (Rule 2), at the step that asks again for a layer that
+    already migrated alone. No decoy's flow has that step, nor does the real depth's on an install where nothing
+    migrated alone, so the screens still match at every depth.
+  - **Dropping** leaves that layer's old-store copy behind, so the migration can finish. Its rows in the new store stay
+    as they are: they open under its phrase if it comes back, and look like noise otherwise. The copy says so.
+  - Not chosen: letting a decoy drop itself, which gains nothing and gives a decoy an action toward finishing.
 
 *The earlier, forced version (2026-10-19 to 2026-11-27):*
 
@@ -1051,8 +1148,22 @@ it, otherwise it injects a key manager.
 - **4b.** After Migrate Now the old store survives every launch until a cold-launch unlock opens a space with
   content, and is deleted then with its keys; a warm return within the grace, or an unlock of an empty space, deletes
   nothing. Until then the old PINs still open it.
-- **"Drop that layer" (8a).** Dropping a forgotten layer from any depth finishes the migration with that layer's data
-  in no space, and the copy is the same at every depth.
+- **"Drop that layer" (8a).** ~~Dropping a forgotten layer from any depth finishes the migration with that layer's data
+  in no space, and the copy is the same at every depth.~~ *2026-12-03 (§3.1):*
+  - Migrate Now at a decoy, then a cold-launch unlock of that decoy with content: the old store and the real layer
+    stay, and the real PIN still opens the real layer.
+  - A drop at the real depth: every other layer migrates and the old store goes at 4b's unlock; the dropped layer's
+    rows in the new store are byte for byte as they were.
+  - No decoy's flow offers the drop.
+- **4b per layer (§3.1).** Migrate Now at a decoy, then a cold-launch unlock of that decoy with content: the decoy's
+  old PIN then fails exactly as a PIN-only install's does after 4b, and the real PIN still opens the real layer.
+- **"Use an old PIN" (§3.1).** On an install whose old store is gone, a PIN takes the same time, shows the same
+  message and stores the same things as a wrong PIN on an install that still has it.
+- **Capture (§2.2).** The phrase screens hide the words while `sceneCaptureState` is active; the screenshot notice
+  writes nothing.
+- **A refused file (§8, 24).** A refused file opened in place from Files is left as it was, nothing is left in the
+  container, and the refusal screen with its "Save a copy to Files" is identical in every space.
+- **The phrase key (§6, 15a).** Its blob is in the app container; opting in creates no keychain item.
 
 **The lock turned on and off after migration.** On every starting state, after migration:
 - the lock is turned off (7a);
@@ -1177,6 +1288,12 @@ Rule 3 allows only two visible states: lock off and lock on.
     without a record only the real space has. A full wipe of the install is the iPhone's own reset, and the setup
     and Settings copy say so. An erased space still leaves the old identity key in the keychain (Bug 170, unchanged
     by this decision).
+  - *2026-12-03, its name and copy (UX finding 9; `decisions.md`, 2026-12-03):* **"Erase this data"**, described by
+    what can be seen: "Deletes the contacts, vault and messages you can see right now. Keys that belong to this iPhone
+    stay on it; resetting the iPhone removes them. Your phrase will still open Occulta." The last sentence is left
+    out on an install with no lock, which the screen already shows. The empty state follows, with one line pointing to
+    the iPhone's own reset. No erase after a number of wrong tries: there is no wrong try. The same words in every
+    space.
   - The text below is the 2026-10-19 decision (9a, 9b; the chain it relied on is gone).
 - **Removing a depth (earlier design).** The 2026-10-15 design doesn't cover this. **Decided 2026-10-19 by the owner (9a, 9b;
   `decisions.md`, 2026-10-19):**
@@ -1204,6 +1321,11 @@ Rule 3 allows only two visible states: lock off and lock on.
     overwrites it with random bytes, and an addition appends a row. Under the old scheme they never looked alike
     either: an addition only appended and a deletion only shredded.
   - It stays open in the register, as a limit and not as accepted.
+  - *2026-12-03, by the owner: still open, needs a decision* (`decisions.md`, 2026-12-03). Rewriting a random number
+    of noise rows in every session doesn't close it: a single changed row would gain a cover story, but across several
+    images a contact edited often changes the same row again and again, while such churn picks rows at random, so the
+    pattern picks out live rows. Its cases stay cases of it: item 22's edits in place, item 29's overflow rows, 7c's reseal, item 25's
+    whole-space writes and a later derivation change (§1.1).
 
 **One addition to the spec's ruled-out option.** The spec names public keys with append-only storage as the
 only full fix for write frequency, and rules it out for v2.0.0. Its wraps would also rest on elliptic-curve key
@@ -1240,6 +1362,10 @@ more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ agains
   - A Shamir backup restores vault content without the phrase. Nothing restores contacts. The setup copy must
     say so plainly (spec §4, Recovery).
   - Step 11's counsel pass covers that copy.
+  - *2026-12-03 (UX finding 12; `decisions.md`, 2026-12-03):* **"Forgot your phrase?"** on every lock screen with a
+    lock, the same everywhere: the vault comes back only from a Shamir backup, nothing restores contacts, and starting
+    again means deleting the app and pairing again in person. Setup says it in finding 12's order, with one rule for
+    every phrase: "If you write it down, keep it where whoever might take your phone won't look."
 - **Bug 92's export passphrase** reuses the keyboard (§2.2). It can ship first and field-test typing before
   anything depends on it.
 - **Erase All Data and `forceDeactivateForRecovery`:** Erase All Data erases the current space only (§5,
@@ -1254,8 +1380,15 @@ more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ agains
   - **Separately, Erase All Data** doesn't delete the share staging key.
 
   **Decided 2026-10-19 by the owner (15a–15d; `decisions.md`, 2026-10-19).**
-  - **15a.** The new per-install phrase key is a keychain item, like the app's other keys.
-    - **Open, needs a decision (raised 2026-11-29): when the key is created.** Keychain items carry a creation date
+  - **15a.** ~~The new per-install phrase key is a keychain item, like the app's other keys.~~ **Reversed 2026-12-03
+    by the owner** (`decisions.md`, 2026-12-03): **an Enclave blob in the app container,** beside the store, as pair
+    keys and prekeys are, created with the store (at first launch on an install made on 2.1.0, at opt-in on an older
+    one). The key opens only the store, so the two share a lifetime, and nothing of it outlives the app: after a
+    deletion nothing dates the opt-in (the keys 4b deletes say only that it happened, §3.2). While the app is installed
+    the store file's own date shows the opt-in date, within gap 2's stated limit. 15a's only reason was "the new key
+    follows the others"; 15b's (a reinstall keeps the identity) doesn't apply. Not chosen: a keychain item created on
+    every install at 2.1.0's first launch, which outlives the app on every install; a keychain item at opt-in.
+    - ~~**Open, needs a decision (raised 2026-11-29): when the key is created.**~~ *Decided 2026-12-03 (above).* Keychain items carry a creation date
       and outlive an app deletion (Bug 170). Nothing moves at the update: launching the new build leaves every keychain
       item as it was until the install acts (§3.3). So on an install made before 2.1.0 the phrase key would first be
       created at opt-in, or when the lock is turned on. Its date is then the opt-in date, which the lock screen doesn't
@@ -1279,7 +1412,14 @@ more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ agains
       decision 3). Whoever holds that person's phone, or the person, can see two records with one key: two of your
       spaces, or a duplicate record. Item 30's routing keys stop files being matched across the two pairings, but not
       this. Bug 196 kept the hashes on 2026-11-04, pending a key per pairing; pair keys shipped, but the identity key
-      is still exchanged. This hasn't yet been weighed under spaces, as a fix or as a stated limit.
+      is still exchanged. ~~This hasn't yet been weighed under spaces, as a fix or as a stated limit.~~
+      **Decided 2026-12-03 by the owner: a stated limit.** Step 16's guidance says that pairing one person in two
+      spaces lets their phone show both pairings are you. That person's own names for the two records, and the
+      messages in each, show the same thing; the key adds proof only where they named them differently. Telling the
+      two records apart needs nothing new: each pairing has its own routing key and pair keys. Not chosen: each
+      pairing's own hash on screen in place of the identity hash; dropping the identity key from the exchange; an
+      identity key per space, held in that space's rows, which would cover only pairings made after it and touch every
+      use of the key, so not before 2.1.0 ships.
   - **15c.** The keys graduation retires aren't moved first.
   - **15d.** Erase All Data deletes the share staging key, which stays a keychain item. This doesn't depend on the
     passphrase work. Built and merged 2026-10-19 (PR #118, with #119), so it ships in 2.0.0.
@@ -1350,10 +1490,10 @@ back after the old store is deleted, so the riskiest operation runs once and is 
 | 0 | Groundwork | The measuring app (§8, 6), updated to item 29's row size with photos in the one table before its device run; the reseal's reads fail loudly (C1); a key cache in memory only that drops the key and every decrypted record when the app goes to the background, locks or changes space, not on device lock (C2; §8, 27); a `VersionedSchema` baseline (register §G); new-store-file mechanics (Bug 168's proposal), as a plain SQLite store layer with `secure_delete` and a checkpoint after every shred (§8, 23), closed when the app goes to the background so its `-wal` is deleted, with tests that old ciphertext is gone from the file and the `-wal` is gone after closing (§8, 26); the "data survives" reseal test (C3): §3.3's mock data, literal lists and fixture guards, with its checks switched on as stages 3–6 land; PBKDF2 and Enclave timing on an iPhone 11, and unlock against the 0.5 s / 2 s threshold (§1.5, "Fallback"); generator v2 (§2.3); install-wide state in its own table, so no SwiftData after migration (§8, 23); the write-order test, on the Simulator: pages in random-ID order and a fresh-file header, with `VACUUM INTO` and an atomic replace on close if it fails (§8, 23); the data-protection entitlement (§8, 31) | 1.5–2 |
 | 1 | Keyboard and learning ladder | §2.2, §2.5. Can ship first on Bug 92's export passphrase | 1–1.5, alongside 0 |
 | 2 | Close the design | ~~§8's remaining open items~~ *(decided 2026-11-24; spec §2 rewritten; the binding, drafts, photos and the residuals decided 2026-11-27)*; the model sweep for requirement 5 | 1–2 |
-| 3 | Key derivation, space keys; vault into the new store | Spec §1 (PBKDF2 over word indices, the `ECDH(d, P)` term); the vault's own key and on-screen Face ID gate; vault notes past their budget in overflow rows (§8, 29); each record bound to its row (step 5, §1.6); the row size set from the field limits, with its maximal-record test (§8, 29), and the locator tag if the device run is over the threshold (§1.5) | 2–3 |
-| 4 | Contacts into the new store | One padded text record per contact, each in the space it was created in, at the one row size (§8, 29), long text in overflow rows, a retired key without its ML-KEM material and at most two kept (§8, 29); the migration's rows and noise in one shuffled order, then one rebuild (§8, 23); ~~photos in their own table at one size, re-encoded, with no noise rows;~~ photos re-encoded, as records in the same table (§1.5); a manifest row per space (§8, 28); drafts as records in their space, with attachments that last only while it is open (§1.6); the re-pair note on every pairing made before 2.0.1 (§8, 30); legacy keychain prekeys deleted once their blobs verify (Bug 170); vault entries in their own table with noise rows; groups per space; stamps dropped; deletion that crypto-shreds; prekey blobs (D9); the ~175 sites in §4; the identifier and the group slots and drafts that refer to it (§4) | 4–7 |
+| 3 | Key derivation, space keys; vault into the new store | Spec §1 (PBKDF2 over word indices, the `ECDH(d, P)` term, *its Enclave key a blob in the app container, 2026-12-03, §6 15a*); the vault's own key and on-screen Face ID gate; vault notes past their budget in overflow rows (§8, 29); each record bound to its row (step 5, §1.6); the row size set from the field limits, with its maximal-record test (§8, 29), and the locator tag if the device run is over the threshold (§1.5) | 2–3 |
+| 4 | Contacts into the new store | One padded text record per contact, each in the space it was created in, at the one row size (§8, 29), long text in overflow rows, a retired key without its ML-KEM material and at most two kept (§8, 29); the migration's rows and noise in one shuffled order, then one rebuild (§8, 23); ~~photos in their own table at one size, re-encoded, with no noise rows;~~ photos re-encoded, as records in the same table (§1.5); a manifest row per space (§8, 28); drafts as records in their space, with attachments that last only while it is open (§1.6); the re-pair note on every pairing made before 2.0.1 (§8, 30) *and, from 2026-12-03, on 2.0.1 to 2.0.4 (§8, 31)*; legacy keychain prekeys deleted once their blobs verify (Bug 170); vault entries in their own table with noise rows; groups per space; stamps dropped; deletion that crypto-shreds; prekey blobs (D9); the ~175 sites in §4; the identifier and the group slots and drafts that refer to it (§4) | 4–7 |
 | 5 | Remaining records | Backup keys, custody shards, restore records; the identifier's copies in custody and shard payloads and `TrusteeTag` (§4); the Bug 141 queue and Bug 162's open part, as one padded custody record per owner (ROLLOUT_PLAN stage 4); the backup-export record as a space row (Bug 234); the custody key derived from the space key (Bug 170) | 1–2 |
-| 6 | Phrase setup and the phrase lock screen | Every row of §3.1; the coercion gate (§1.3); *(2026-11-28, opt-in; the effort is not re-estimated)* nothing moving at the update, with its tests (§3.3; gap 1); the offer (Migrate Now, Remind me Later, Dismiss) and its Settings entry beside today's Secure Mode control (§3.2); "drop that layer" (8a); the lock screen while PIN and phrase paths coexist; the Unlock tap, "Lock now" and the padlock; Erase All Data scoped to one space; deleting the old store ~~once every layer has migrated~~ ~~at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped~~ at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped (4b, §1.2); no old-PIN fallback and no graduation; TestFlight notes (downgrade) | 2.5–4 |
+| 6 | Phrase setup and the phrase lock screen | Every row of §3.1; the coercion gate (§1.3); *(2026-11-28, opt-in; the effort is not re-estimated)* nothing moving at the update, with its tests (§3.3; gap 1); the offer (Migrate Now, Remind me Later, Dismiss) and its Settings entry beside today's Secure Mode control (§3.2); "drop that layer" (8a) *(2026-12-03: only the real depth finishes)*; ~~the lock screen while PIN and phrase paths coexist~~ *(2026-12-03:* "Use an old PIN" and 4b per layer, §3.1*)*; *(2026-12-03)* the capture rule and the rest of the entry screen (§2.2), "Add another space", "Erase this data", "Remove the lock" and "Set a new phrase", "Forgot your phrase?", "Save a copy to Files" on the refusal screen (§8, 24), and the copy sweep of UX finding 16 with counsel; the Unlock tap, "Lock now" and the padlock; Erase All Data scoped to one space; deleting the old store ~~once every layer has migrated~~ ~~at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped~~ at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped (4b, §1.2); no old-PIN fallback and no graduation; TestFlight notes (downgrade) | 2.5–4 |
 | 7 | Copy and test period | Steps 11 and 16 through counsel; TestFlight on phones with several spaces | 1, plus ~1 calendar week: a 7-day phased release |
 
 **Total: about 13–21 weeks of build, roughly 3–5 months.** Stage 4 and stage 2 decide where in that range it
@@ -1416,7 +1556,9 @@ there and aren't repeated here.
    2026-10-19:** a decoy's setup is real and the real depth finishes later (8a); a decoy with its lock off migrates
    like an install with no lock (8b). **Changed 2026-10-29:** both kept, but the old store waits until every layer
    has migrated; Rule 2 stands for the migration (§3.1).
-   - **Open, needs a decision (raised 2026-11-29): what "drop that layer" drops when chosen at a decoy.** Since
+   - ~~**Open, needs a decision (raised 2026-11-29): what "drop that layer" drops when chosen at a decoy.**~~
+     *Decided 2026-12-03 (§3.1): only the real depth can finish the migration, and the drop appears only in its
+     sitting; tests in §3.3.* The lock screen while both paths exist is decided there too ("Use an old PIN"). Since
      2026-11-28 8a's choice, "I don't remember it: drop that layer", is offered the same at every depth (§3.1), so a
      coercer at a decoy can choose it. Neither this doc nor §3.3's test says which layer it drops from there, or that
      it can't reach the real layer or another decoy's. A decoy can't open those, so the choice must not let it destroy
@@ -1638,6 +1780,15 @@ there and aren't repeated here.
       demand (its 2026-10-23 case A).
     - **It may be forced:** the duress space holds neither the sender's public key nor its prekey blobs (D9), so
       it may have no way to open the bundle at all. Not checked against the long-term slot's derivation.
+    - **What happens to the refused file. Decided 2026-12-03 by the owner** (UX review finding 15; `decisions.md`,
+      2026-12-03). Occulta keeps no copy, as since Bug 101: a copy left in the container would record that someone
+      sent the user an Occulta file. A refusal never deletes an original outside the container (Messages, Mail,
+      Files keep theirs), so the right space opens it later from there. The refusal screen offers **"Save a copy to
+      Files"** for every refused file, in every space: the still-sealed bytes, to a place the user picks. It covers a
+      file sent by AirDrop straight into Occulta, and one queued at the lock screen and opened in the wrong space,
+      when its source kept nothing. Not chosen: keeping refused files sealed in the container to retry at each
+      unlock (a new trace in the container, and little gained where the original sits in Messages or Files);
+      nothing (an AirDropped file is lost).
 25. **A write that reseals all of one space's rows at once groups them** (added 2026-10-31; §1.1, §1.5, Bug 120).
     Rows that change together across two images belong together. With no phrase, an examiner gets which rows make
     up a space and how many it has, which §1.5's "no space tag" is meant to hide. Raised by the owner while ruling
@@ -1937,7 +2088,9 @@ there and aren't repeated here.
         new for every card, and only a holder of the card file can compute it, as with today's card fingerprint.
         Once both sides hold `ss1` and `ss2`, the secret is derived from them as at a pairing, and the labels
         switch with the confirmation above. Key binding adds nothing during the bootstrap, since cards need iOS 26.
-        *Deferred 2026-11-04 (Bug 196).*
+        *Deferred 2026-11-04 (Bug 196).* **Decided 2026-12-03 by the owner: a stated limit for 2.1.0.** A holder of
+        the card file who captures files can recognise that conversation, as in 2.0.0; it shows nothing about spaces
+        or depth. Revisited when the card format next changes.
       - *It ships in a release before 2.1.0,* as a stage of its own (§7.2, stage P). A pairing switches only once
         both phones run the new build, so shipped with spaces it would protect no pairing on the day they appear.
         It doesn't depend on the passphrase, and it keeps two large changes in separate releases (2026-10-19).
@@ -2001,6 +2154,10 @@ there and aren't repeated here.
         to remove. Item 30 already gives pairings made before 2.0.1 a re-pair note in every space (2026-11-27). The
         question is whether these pairings get the same note, which re-pairing over the committed exchange would
         clear. Either answer is the same at every depth and on every install, so the note names no space.
+        **Decided 2026-12-03 by the owner: the same note,** "pair in person again to upgrade", in every space on every
+        install that has such a pairing, gone when the pairing is replaced. It shows only that the pairing dates from a
+        window of a few weeks. Stage 4 finds these pairings by a marker from 2.0.5's derivation if one is stored, or by
+        the pairing date; to be checked when stage 4 starts.
 
 ---
 

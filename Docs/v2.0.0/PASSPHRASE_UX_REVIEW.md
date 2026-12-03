@@ -2,7 +2,8 @@
 
 **Status:** Review, 2026-11-24. Nothing here is decided. It changes no design document and no code; the owner
 chooses which findings to adopt. *2026-11-28: the owner decided part of it, recorded in §F, and the phrase entry
-screen settled finding 5; what has no decision yet is listed at the end of §F. §F's silent move (item 3) and §G were
+screen settled finding 5; what has no decision yet is listed at the end of §F. *2026-12-03: the owner decided every
+finding listed there, recorded in §F.* §F's silent move (item 3) and §G were
 replaced the same day by "nobody moves until they act" (notes there).* Written against `PASSPHRASE_ROLLOUT.md` as of `e547de7b`, with
 `PASSPHRASE_LAYER_KEYS.md`, the passphrase entries in `decisions.md`, and the screens the plan replaces:
 `PINEntry`, `SecureModeSetupFlow`, `SecureModeDeactivateFlow`, `Settings` (Security, Erase All Data), `AppScreen`,
@@ -307,8 +308,9 @@ list of up to 16 words to tap.
   into the next word, and no "next word" key is needed. About 31 taps a phrase, not 44.
 - **5c:** still true. §2.2 no longer says a typo can't happen, and the pane's header shows a slip.
 - **5d:** ↑ Up removes a letter; Undo word clears the word in progress, or the last word entered; Unlock is
-  explicit. A
-  clear-all and press-and-hold on the dots: open, needs a decision.
+  explicit. ~~A
+  clear-all and press-and-hold on the dots: open, needs a decision.~~ *2026-12-03: a clear-all, and no press-and-hold
+  reveal (§F).*
 - **5e and 5f: closed.** The prefix shows the partial word, and the prefix and list show progress with haptics off.
 
 ---
@@ -727,6 +729,28 @@ Taken one at a time, each after the trade-off and the threat check were put to t
   - finding 14's "hear it" button and keyboard layouts (word swaps were rejected);
   - finding 15, a refused file kept for the right space;
   - findings 16 and 17, old copy and the generator's display.
+
+  *Decided 2026-12-03 by the owner, all of the above* (`decisions.md`, "The passphrase design's open decisions,
+  2026-12-03"; `PASSPHRASE_ROLLOUT.md` §2.2, §3.1, §5, §6 and §8, item 24):
+  - **5d:** a clear-all; no press-and-hold reveal, which would put the whole phrase on screen.
+  - **7:** suggestions 1 to 4, as "Add another space" in Settings → Security on every install with the lock on.
+  - **8:** suggestions 1 to 4, and more: the words are drawn inside a secure text field's layer, which iOS leaves out
+    of screenshots and recordings, on the setup screen and on every entry screen, whose prefix and list rebuild the
+    phrase. Detection, the notice and the Cover button stay as the backstop, and nothing records a capture.
+  - **9:** "Erase this data", with suggestion 2's copy, suggestions 3 to 5.
+  - **10:** suggestions 1 to 3.
+  - **11's open part, the lock screen while both paths exist:** "Use an old PIN" on every install made before 2.1.0
+    that has opted in, until today's store is retired, with 4b applied per layer; only the real depth can finish the
+    migration, and "drop that layer" appears only in its sitting.
+  - **12:** suggestions 1 to 3.
+  - **13:** the table, with a hardware keyboard and Switch and Voice Control labels; the copy says a phrase can't be
+    typed while the screen is mirrored, which finding 8's rule needs.
+  - **14:** suggestion 1; suggestion 2 as one install-wide choice in Settings, not detected; no swaps (as decided);
+    suggestion 4.
+  - **15:** Occulta keeps no copy (Bug 101); the original stays in its source, and the refusal screen offers "Save a
+    copy to Files" in every space, for a file sent by AirDrop straight into Occulta.
+  - **16:** the sweep, in stage 6, with counsel.
+  - **17:** the numbered column and the doc comments; no "Show new words", so a phrase stays as drawn.
 
 **Follow-ups outside this document.** The rollout (`PASSPHRASE_ROLLOUT.md`, §3.1, §3.2, §1.2, §8 items 4 and 10, and
 the stage 6 rows), the layer-keys spec and `decisions.md` still describe the forced migration. They need rewriting
