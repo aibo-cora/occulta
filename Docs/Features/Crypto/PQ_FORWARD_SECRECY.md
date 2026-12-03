@@ -1,6 +1,6 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but seven are
+**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but eight are
 **open, needs a decision**.
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
@@ -622,7 +622,8 @@ SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnloc
 - **Messages from older builds,** including a contact who has downgraded, keep today's properties, even when sealed to
   a key with an ML-KEM half: the sender didn't encapsulate (§3.3).
 - **Replay resistance** for last-resort bundles: unchanged (D5).
-- **Hiding batch presence by size:** not addressed (D-PQ9).
+- **Hiding batch presence by size:** not addressed. The signal predates this design, which only makes it larger in
+  bytes. Closing it is **open, needs a decision**, as a question for the slot format, not for this design (D-PQ9).
 - **An image taken before opening, plus the phone later:** no storage choice defends this (D9, finding 2).
 
 ### 5. Layer boundary check
@@ -744,7 +745,8 @@ Each one is **open, needs a decision**, except these, decided by the owner on 20
 - **D-PQ1,** by accepting the 80 KiB record (§5.2);
 - **D-PQ3,** by growing it on every phone;
 - **D-PQ4,** by carrying the ciphertext as a slot field;
-- **D-PQ5,** by generating filler with the pure sampler.
+- **D-PQ5,** by generating filler with the pure sampler;
+- **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open.
 
 Nothing else below is accepted.
 
@@ -758,7 +760,7 @@ Nothing else below is accepted.
 | D-PQ6 | **A contact who downgrades after receiving ML-KEM halves.** | Decided 2026-12-03: their slots carry no `kemCiphertext`, so they open the old way, with classical forward secrecy only (§3.3, §7.2). No message is lost, and each slot still has one derivation. |
 | D-PQ7 | **Keep the exchange ML-KEM secrets in the combiner.** | Proposed yes (§3.2). They are the only post-quantum authentication of the pairing, and a second PQ secret. Dropping them would let the PQ-FS path work for a pairing without them, but §7.1 never issues halves to such a pairing. |
 | D-PQ8 | **How fast a pair moves to PQ keys.** | No tier to wait for: the first batch after the migration pass carries halves (§7.2). What is left: send that batch at the next refill, or with the next message to each contact. Either way, oldest-first leaves up to 20 classical keys to use first. Taking the PQ keys first would break the retirement rule of Prekey Continuity §3.1. |
-| D-PQ9 | **Batch-carrying slots grow by about 45 KB.** | Today they are only slightly larger than other slots, and this design widens the difference, without depending on depth. The options: leave it; carry ML-KEM keys outside JSON, to avoid the double base64, which is a wire change of its own; or pad every slot to batch size, which is about 45 KB a slot. |
+| D-PQ9 | **Batch-carrying slots grow by about 45 KB.** | Decided 2026-12-03, for this design: leave it. Today they are already larger than other slots; this design widens the difference in bytes but reveals nothing new, and doesn't depend on depth. Rejected here: padding every slot to batch size (about +48 KB a slot, the only option that closes the signal) and a binary slot encoding (a wire change of its own). Whether to close the signal itself stays **open, needs a decision**, outside this design. |
 | D-PQ10 | **The compose indicator.** | Whether it shows post-quantum forward secrecy (v2.0.0 step 7), and the wording. It must not depend on depth, and must claim no more than §11 4.7 allows. |
 | D-PQ11 | **Card bootstrap.** | Keep Carol's introduction batch P-256 only (§7.3), or give it ML-KEM halves, which would put a second ciphertext into Bob's bootstrap slots. |
 | D-PQ12 | **Release and tier number.** | Decided 2026-12-03: no new tier (§7.1). The release that ships this design is still the owner's to choose, but no app version is tied to it. |
