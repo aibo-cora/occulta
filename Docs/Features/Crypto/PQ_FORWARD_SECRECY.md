@@ -1,7 +1,7 @@
 # Post-Quantum Forward Secrecy — Design
 
-**Status:** Proposed 2026-12-03. Design only, no code. Every point that needs the owner is in §13. All but thirteen are
-**open, needs a decision**.
+**Status:** Designed 2026-12-03, every decision in §13 made by the owner the same day. No code yet. One question
+outside this design stays **open, needs a decision** (§13).
 **Related:**
 - `Docs/Features/Crypto/bundle.md`: the bundle modes and their properties.
 - `Docs/Features/Bundle/SPEC.md` and `STREAMING_SPEC.md`: the wire format this changes.
@@ -221,7 +221,7 @@ Recipient { secrecyContext, wrappedPayload, routingTag?, kemCiphertext? }   // k
 - **The filler must look like a ciphertext, not like random bytes.** An ML-KEM ciphertext is compressed coefficients:
   1,024 values of 11 bits and 256 values of 5 bits. Compressing uniform values mod q = 3,329 into 2¹¹ buckets fills
   some buckets twice as often as others, so random bytes are statistically distinguishable from a real ciphertext,
-  given enough samples. Proposed filler: draw each coefficient as `Compress_d(x)` for uniform `x` in [0, q) and pack it
+  given enough samples. The filler: draw each coefficient as `Compress_d(x)` for uniform `x` in [0, q) and pack it
   as FIPS 203 does. A real ciphertext is computationally indistinguishable from that (Module-LWE). It is about twenty
   lines of pure code in `OccultaFormats`, needs no ML-KEM, and so runs the same on every OS (D-PQ5, decided).
 - **Older builds** ignore the field: every shipped `Recipient` decoder is keyed and drops unknown keys. A test decodes a
@@ -364,7 +364,8 @@ version.
 
 **We issue ML-KEM halves to a contact only when both hold:**
 1. this phone has ML-KEM (`PostQuantumProviderFactory.create()` is non-nil);
-2. the pairing holds valid exchange ML-KEM secrets.
+2. the pairing holds valid exchange ML-KEM secrets, **or** the batch is the one in Carol's introduction to a card
+   (§7.3). Carol doesn't hold both secrets yet when she imports a card, but Bob always does before he seals to her.
 
 Otherwise the batch is P-256 only, as today. The rule is evaluated per batch, and a batch never mixes the two. The
 contact's build is not part of it. So a contact still on an older build, with exchange ML-KEM secrets from an
@@ -391,10 +392,23 @@ build is §9's step 6.
 
 ### 7.3 Introduction cards
 
-Bootstrap slots are unchanged. Carol's are sealed to Bob's card key, and Bob's to the batch in Carol's introduction,
-which stays P-256 only. Once out of bootstrap, card peers get ML-KEM halves by §7.1's rule: card redemption gives the
-pairing its exchange ML-KEM secrets. Card slots carry the `kemCiphertext` field (filler during bootstrap) so that they
-don't stand out by its absence.
+**Decided 2026-12-03 (D-PQ11): Carol's introduction batch carries ML-KEM halves,** so card contacts get post-quantum
+forward secrecy from Bob's first reply, as people who met in person do from their first batch (§4.1).
+
+- **Carol's bootstrap slots** are unchanged. They are sealed to Bob's card agreement key, not to a prekey, so they get
+  no per-message ML-KEM and carry filler in `kemCiphertext`. They are labelled Standard Encryption, as now.
+- **Carol's introduction batch** follows §7.1's rule through its card exception. She makes its 16 ML-KEM halves at
+  import, with her P-256 halves. It rides each of her bootstrap messages, about 45 KB more on each. The card spec
+  doesn't pad bootstrap messages (Cards SPEC §4.5), and that reasoning is unchanged: whoever sees them has already
+  seen the card.
+- **Bob's bootstrap slots** to a key in that batch are sealed with §3.1. Bob holds both exchange secrets from
+  redemption (Cards SPEC §4.2). The real ciphertext goes in the slot's `kemCiphertext` field, which every slot carries,
+  so the slot's shape is unchanged. Inside the bootstrap layer, `K_inner` Bob → Carol is §3.1's key where today it is
+  `forwardSecretSessionKey` with the full material. `K_outer`, `ct2` and the inner AAD don't change.
+- **Carol opens them** as she does now, up to `K_inner`. She opens `K_outer`, decapsulates `ct2` with her card ML-KEM
+  key to get `ss2`, and then derives `K_inner` by §3.3's rule, from her record and the slot's field.
+- **After bootstrap,** card peers get ML-KEM halves by §7.1's rule like anyone else, since redemption gives the pairing
+  its exchange ML-KEM secrets.
 
 ### 7.4 iOS below 26
 
@@ -643,7 +657,8 @@ SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnloc
 - **Unopened messages:** openable with the unlocked phone until opened or swept. No quantum computer is needed.
 - **Long-term slots:** no forward secrecy of either kind. Post-quantum protection comes only from the static secrets.
 - **Pairings outside §7.1's rule** keep today's properties, and so do keys issued before the migration pass. That
-  covers pairings without exchange ML-KEM secrets, phones below iOS 26 and card bootstrap slots.
+  covers pairings without exchange ML-KEM secrets, phones below iOS 26 and Carol's bootstrap slots, which are sealed
+  to Bob's card key (§7.3).
 - **Messages from older builds,** including a contact who has downgraded, keep today's properties, even when sealed to
   a key with an ML-KEM half: the sender didn't encapsulate (§3.3).
 - **Replay resistance** for last-resort bundles: unchanged (D5).
@@ -722,6 +737,12 @@ SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnloc
   path and every reason to skip a key.
 - **Slot sizes.** Encoded lengths match across a §3.1 slot, a classical-key slot, a long-term slot, a slot to an
   older-build recipient, and a card slot. Pinned like Bug 196's test.
+- **Cards.**
+  - Carol's introduction batch carries ML-KEM halves, whatever the state of her exchange secrets.
+  - Bob's first reply to a key in it is sealed with §3.1, and Carol opens it after getting `ss2` from `ct2`.
+  - Carol's bootstrap slots carry filler and open as now.
+  - A card conversation where Bob seals to a key from that batch, then to one from Carol's next batch, opens every
+    message.
 - **Last-resort.**
   - It opens repeatedly, with a different ciphertext each time.
   - The derived ID's behaviour is unchanged.
@@ -765,23 +786,25 @@ SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleWhenUnloc
 
 ---
 
-## 13. Open decisions
+## 13. Decisions
 
-Each one is **open, needs a decision**, except these, decided by the owner on 2026-12-03:
+All fourteen were decided by the owner on 2026-12-03, in this order:
 - **D-PQ6 and D-PQ12,** by choosing §3.3's per-slot rule over a new tier;
 - **D-PQ2,** by choosing the wrapped seed (§3.5);
 - **D-PQ1,** by accepting the 80 KiB record (§5.2);
 - **D-PQ3,** by growing it on every phone;
 - **D-PQ4,** by carrying the ciphertext as a slot field;
 - **D-PQ5,** by generating filler with the pure sampler;
+- **D-PQ9,** by leaving the batch-carrying slots' growth as it is;
 - **D-PQ7,** by keeping the exchange ML-KEM secrets in the key;
 - **D-PQ8,** by keeping the usual refill trigger;
-- **D-PQ9,** by leaving the batch-carrying slots' growth as it is. The signal that predates this design stays open;
+- **D-PQ14,** by issuing ML-KEM halves whatever the contact's build;
 - **D-PQ13,** by extending Bug 168's acceptance;
 - **D-PQ10,** by adding the post-quantum mark to the indicator, wording signed off;
-- **D-PQ14,** by issuing ML-KEM halves whatever the contact's build.
+- **D-PQ11,** by giving Carol's introduction batch ML-KEM halves.
 
-Nothing else below is accepted.
+**Still open, needs a decision, outside this design:** whether to hide which slots carry a prekey batch by size. The
+signal predates this design (D-PQ9, §11 4.7) and belongs to the slot format.
 
 | # | Decision | Notes |
 |---|---|---|
@@ -795,7 +818,7 @@ Nothing else below is accepted.
 | D-PQ8 | **How fast a pair moves to PQ keys.** | Decided 2026-12-03: the first batch after the migration pass is made at the usual refill trigger (§7.2). The contact uses keys oldest first, so it reaches that batch after its older keys whenever the batch arrives; making it earlier would only make it ride more messages, at about 45 KB each. Taking the PQ keys first was rejected: it breaks the retirement rule of Prekey Continuity §3.1. |
 | D-PQ9 | **Batch-carrying slots grow by about 45 KB.** | Decided 2026-12-03, for this design: leave it. Today they are already larger than other slots; this design widens the difference in bytes but reveals nothing new, and doesn't depend on depth. Rejected here: padding every slot to batch size (about +48 KB a slot, the only option that closes the signal) and a binary slot encoding (a wire change of its own). Whether to close the signal itself stays **open, needs a decision**, outside this design. |
 | D-PQ10 | **The compose indicator.** | Decided 2026-12-03, wording signed off the same day: a "Quantum-Resistant" label segment and one added sentence on the green and blue states when the next send's key has an ML-KEM half (§7.5). Leaving it to v2.0.0 step 7 was rejected. |
-| D-PQ11 | **Card bootstrap.** | Keep Carol's introduction batch P-256 only (§7.3), or give it ML-KEM halves, which would put a second ciphertext into Bob's bootstrap slots. |
+| D-PQ11 | **Card bootstrap.** | Decided 2026-12-03: Carol's introduction batch carries ML-KEM halves (§7.3), so card contacts get post-quantum forward secrecy from Bob's first reply, as in-person contacts do. It costs about 45 KB on each of Carol's bootstrap messages and a card exception in §7.1's rule. The slot's shape doesn't change, since every slot carries `kemCiphertext` (D-PQ4). |
 | D-PQ12 | **Release and tier number.** | Decided 2026-12-03: no new tier (§7.1). The release that ships this design is still the owner's to choose, but no app version is tied to it. |
 | D-PQ13 | **This phone going back to an older build after the migration pass.** | Decided 2026-12-03: covered by Bug 168's acceptance, for TestFlight and sideload users only. The older build can't read the larger record and starts it over, the loss Bug 168 already causes on any downgrade (§9, step 6). |
 | D-PQ14 | **Issuing ML-KEM halves to contacts still on an older build.** | Decided 2026-12-03: issue them (§7.1). It is one rule, and a contact goes to §3.1 as soon as it updates and reaches those keys. The cost is about 45 KB on at most about 5 messages per refill, until the contact updates; the record is a fixed size, so it costs no space. Holding back until a slot from them carries `kemCiphertext` was rejected: about one refill cycle slower, and a new per-contact flag. |
