@@ -30,12 +30,13 @@ extension Manager.Crypto {
         quantumMaterial: QuantumKeyMaterial?,
         pairing: PairingSlotKeys? = nil
     ) throws -> (key: SymmetricKey, context: OccultaBundle.SecrecyContext) {
+        // Never the old way for a key with a half: the single-recipient form has no field to carry the ciphertext. Refused
+        // before any key work, as there would be nothing to do with the result.
+        guard contactPrekey?.kemPublicKey == nil else { throw EncryptionError.kemCiphertextNeedsSlot }
         let slot = try self.deriveOutboundSlotKey(
             contactPrekey: contactPrekey, isLastResort: isLastResort, recipientPublicKey: recipientPublicKey,
             quantumMaterial: quantumMaterial, pairing: pairing
         )
-        // Never the old way for a key with a half: the single-recipient form has no field to carry the ciphertext.
-        guard slot.kemCiphertext == nil else { throw EncryptionError.kemCiphertextNeedsSlot }
         return (slot.key, slot.context)
     }
 

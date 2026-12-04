@@ -163,6 +163,11 @@ struct PQSendSealingTests {
                 contactPrekey: w.oneTime(withHalf: true), recipientPublicKey: try w.receiverKM.retrieveIdentity(), quantumMaterial: w.secrets
             )
         }
+        // Refused before any work on the key: material that would fail the derivation's own checks isn't reached.
+        let unusable = Prekey(id: UUID().uuidString, contactID: "c", publicKey: Data([1, 2, 3]), kemPublicKey: Data(count: 1_568))
+        #expect(throws: Manager.Crypto.EncryptionError.kemCiphertextNeedsSlot) {
+            _ = try crypto.deriveOutboundKey(contactPrekey: unusable, recipientPublicKey: try w.receiverKM.retrieveIdentity(), quantumMaterial: w.secrets)
+        }
         #expect(throws: Manager.Crypto.EncryptionError.kemUnavailable) {
             _ = try w.seal(to: w.oneTime(withHalf: true), quantum: QuantumKeyMaterial(
                 encapsulatedSecret: Data(count: 31), decapsulatedSecret: Data(count: 32), ourCiphertext: Data(), peerCiphertext: Data()
