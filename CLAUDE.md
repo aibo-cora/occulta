@@ -145,6 +145,12 @@ private keys live in it: `Key+Manipulation`, `LegacyRotationArtefactTests`,
 `PrekeyGenerationMeasurementTests`, `IdentityChallengeGroupForwardSecretTests` (a challenge on a forward-secret
 slot needs a prekey this device holds), `PrekeyConversationTests` (two phones generating real prekeys), `PairwiseConversationTests` (the same with pair keys, which are software keys in tests), the two pair-key tests in `KeyExchangeTeardownTests` (the exchange makes its first prekeys in the Enclave), `IntroCardEnclaveKeyPersistenceTests` and the Enclave test in `PostQuantumPersistenceTests` (an introduction card's ML-KEM key kept as an Enclave blob), the introduction-card suites whose phones import or redeem a card, which generates prekeys (`CardConversationTests`, `CardRedemptionRejectionTests`, `CardHardBlockTests`, `CardNonCardRegressionTests`, `CardMeetingTableTests`, `CardMeetingConversationSaveTests`, and the import and crossing-card tests in `CardImportTests` and `CardScreenBehaviourTests`), the Enclave round-trip in `ForwardSecretDerivationEquivalenceTests`,
 the two prekey round-trips in `VersionCompatibilityTests`,
+the post-quantum forward-secrecy suites that make Enclave prekeys and their ML-KEM halves, so they also need iOS 26
+(`PQPrekeyKEMHalfEnclaveTests`, `PQIssuanceTests`, `PQConsumptionTests`, `PQConversationTests` with two phones
+exchanging batches with halves, and `PrekeyRecordMigrationOpenTests`, whose message opens on an Enclave prekey after
+the record-capacity pass), the Bug 196 tests in `ExchangeManagerPairingTests` and the Enclave tests in
+`PairingOfferTests` (the pairing field's first prekeys are made in the Enclave, and one asks the real Enclave for an
+ML-DSA key),
 the Bug 171 suites that use the real `Manager.Key` and its Enclave keys (`EnclaveGeneratorECDHTests`,
 `KeyResealEnclaveTests`, `HybridUpgradeEnclaveTests`, and the real-Enclave ML-KEM tests in
 `TierPQRecordKeychainTests` and `StagingPostQuantumTests`, which also need iOS 26's ML-KEM),
