@@ -1,6 +1,6 @@
 //
 //  MLKEMKeyCheck.swift
-//  Occulta
+//  OccultaCore
 //
 //  CryptoKit's `MLKEM1024.PublicKey(rawRepresentation:)` checks only the length (observed on iOS 26.2): a
 //  random or all-0xFF 1,568-byte key "parses" and `encapsulate()` then fails. FIPS 203 §7.2 defines a real
@@ -10,6 +10,10 @@
 import Foundation
 
 /// The FIPS 203 modulus check for an ML-KEM-1024 encapsulation key.
+///
+/// A host app runs it on a peer's ML-KEM-1024 encapsulation key where the key arrives (a scan, a
+/// received message, an import) before storing it or encapsulating to it, so a malformed key is refused
+/// there rather than failing later at `encapsulate()`.
 public enum MLKEMKeyCheck {
 
     private static let keyByteCount          = 1_568
