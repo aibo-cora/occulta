@@ -388,30 +388,42 @@ struct DatabaseMigration {
     /// Saved in batches, so a crash midway leaves rows of both sizes and the next launch finishes them. Skips v1 rows
     /// until `migrateToV2` has converted them, and rows with no record, which `migratePrekeyRecords` writes.
     ///
-    /// - Throws: `hybridKeyUnavailable` before touching any row, when the local DB key can't seal. The pass then
-    ///   retries at the next unlock.
+    /// The local DB key is derived once, before any row, and held for the whole pass. A row it fails to open then failed
+    /// with the key in hand, so it is unreadable and not out of reach: if the key were derived again for each row, one that
+    /// became unavailable midway (a device that locks during a long pass) would make every row after it look unreadable,
+    /// and each would be overwritten.
+    ///
+    /// - Throws: `hybridKeyUnavailable` before touching any row, when the local DB key can't be derived, and the same if
+    ///   it can't seal later. The pass then retries at the next unlock.
     static func migratePrekeyRecordCapacity(modelContext: ModelContext) throws {
-        let current = try Self.sealedPrekeyRecord(.empty).count
+        guard let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey() else {
+            throw MigrationError.hybridKeyUnavailable
+        }
+        let codec = PrekeyRecordCodec()
+        let seal = { (record: PrekeyRecord) throws -> Data in
+            guard let sealed = try codec.encode(record).encrypt(using: key) else { throw MigrationError.hybridKeyUnavailable }
+            return sealed
+        }
+        let current = try seal(.empty).count
         let v1 = EncryptionScheme.v1_identityDerived.rawValue
         let contacts = try modelContext.fetch(
             FetchDescriptor<Contact.Profile>(predicate: #Predicate { $0.encryptionScheme != v1 })
         )
-        let codec = PrekeyRecordCodec()
         var unsaved = 0
 
         for contact in contacts {
             guard let field = contact.prekeyRecordEncrypted, field.count != current else { continue }
 
             if let token = contact.deletionToken {
-                contact.prekeyRecordEncrypted = token.decrypt() == Data([1])
-                    ? try Self.sealedPrekeyRecord(.empty)
+                contact.prekeyRecordEncrypted = token.decrypt(using: key) == Data([1])
+                    ? try seal(.empty)
                     : Data.randomBytes(current)
-            } else if let plaintext = field.decrypt(), let record = try? codec.decode(plaintext) {
-                contact.prekeyRecordEncrypted = try Self.sealedPrekeyRecord(record)
+            } else if let plaintext = field.decrypt(using: key), let record = try? codec.decode(plaintext) {
+                contact.prekeyRecordEncrypted = try seal(record)
             } else {
                 var unreadable = PrekeyRecord.empty
                 unreadable.legacyKeys = .inUse
-                contact.prekeyRecordEncrypted = try Self.sealedPrekeyRecord(unreadable)
+                contact.prekeyRecordEncrypted = try seal(unreadable)
             }
 
             unsaved += 1

@@ -718,6 +718,36 @@ struct PrekeyRecordCapacityMigrationTests {
         #expect(Set(rows.map { $0.prekeyRecordEncrypted?.count }) == [try sealedVersion3(.empty).count])
     }
 
+    @Test("The local key is derived once for the whole pass, so a key that goes away midway can't make later rows look unreadable", .ambientTestKeyManager)
+    func keyDerivedOnce() throws {
+        let keys = try #require(Manager.Ambient.keyManager as? TestKeyManager)
+        let context = ModelContext(try makeContainer())
+        let record = self.richRecord()
+        var rows: [Contact.Profile] = []
+        for _ in 0..<20 { rows.append(insertRow(record: try sealedVersion2(record), in: context)) }
+        let before = keys.legacyKeyCalls
+
+        try DatabaseMigration.migratePrekeyRecordCapacity(modelContext: context)
+
+        #expect(keys.legacyKeyCalls - before == 1, "one derivation, whatever the number of rows")
+        #expect(try rows.allSatisfy { try opened($0.prekeyRecordEncrypted) == record }, "none was taken for unreadable")
+    }
+
+    @Test("With no local key the pass throws before touching a row", .ambientTestKeyManager)
+    func noKeyNoChange() throws {
+        let keys = try #require(Manager.Ambient.keyManager as? TestKeyManager)
+        let context = ModelContext(try makeContainer())
+        let old = try sealedVersion2(self.richRecord())
+        let row = insertRow(record: old, in: context)
+        keys.simulatesLocalKeyUnavailable = true
+        defer { keys.simulatesLocalKeyUnavailable = false }
+
+        #expect(throws: DatabaseMigration.MigrationError.self) {
+            try DatabaseMigration.migratePrekeyRecordCapacity(modelContext: context)
+        }
+        #expect(row.prekeyRecordEncrypted == old)
+    }
+
     @Test("`migratePrekeyRecords` writes the rows it creates at the new size, so the two passes meet", .ambientTestKeyManager)
     func carryOverWritesNewSize() throws {
         let context = ModelContext(try makeContainer())
