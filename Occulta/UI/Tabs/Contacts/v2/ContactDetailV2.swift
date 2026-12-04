@@ -649,8 +649,8 @@ private struct ComposeHeroV2: View {
         ) { result in
             self.vm.handleFile(result)
         }
-        // Decrypts the 16 KB prekey record, so only when what it reads changes, not on every keystroke.
-        .onChange(of: [self.contacts.first?.prekeyRecordEncrypted, self.contacts.first?.maxBundleVersion, self.contacts.first?.introductionCardEncrypted], initial: true) {
+        // Decrypts the 80 KiB prekey record, so only when what it reads changes, not on every keystroke.
+        .onChange(of: self.contacts.first?.nextSendInputs, initial: true) {
             self.refreshSecrecy()
         }
         // Carol's deadline passes while the screen is open: refresh then, so Encrypt turns off with the notice.

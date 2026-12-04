@@ -30,6 +30,15 @@ struct NextSend: Equatable {
     let quantumResistant: Bool
 }
 
+extension Contact.Profile {
+    /// Everything on the row that `ContactManager.nextSend(for:)` reads, so a screen that shows its answer refreshes when
+    /// one changes and not before: the answer costs a decrypt of the 80 KiB prekey record. The record; the contact's tier;
+    /// the card state; and the pairing's exchange secrets, which decide whether a key with an ML-KEM half can be sealed to.
+    var nextSendInputs: [Data?] {
+        [self.prekeyRecordEncrypted, self.maxBundleVersion, self.introductionCardEncrypted, self.currentKey?.quantumKeyMaterialEncrypted]
+    }
+}
+
 extension ContactManager {
 
     // MARK: - Load and store

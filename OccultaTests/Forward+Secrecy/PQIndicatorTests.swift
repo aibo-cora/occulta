@@ -177,6 +177,26 @@ struct PQIndicatorAgreementTests {
         }
     }
 
+    @Test("Each thing the indicator reads is in `nextSendInputs`, so a screen that watches it refreshes when one changes", .ambientTestKeyManager)
+    func inputsCoverEveryRead() throws {
+        let rig = try Rig()
+        try rig.add(record: .empty, exchangeSecrets: false)
+        let profile = try #require(try rig.cm.fetchContact(by: rig.id))
+        let crypto = Manager.Crypto()
+
+        let changes: [(String, () throws -> Void)] = [
+            ("the prekey record",       { profile.prekeyRecordEncrypted = try crypto.encrypt(data: Data([1])) }),
+            ("the contact's tier",      { profile.maxBundleVersion = try crypto.encrypt(data: Data([2])) }),
+            ("the card state",          { profile.introductionCardEncrypted = try crypto.encrypt(data: Data([3])) }),
+            ("the exchange secrets",    { profile.currentKey?.quantumKeyMaterialEncrypted = try crypto.encrypt(data: Data([4])) }),
+        ]
+        for (name, change) in changes {
+            let before = profile.nextSendInputs
+            try change()
+            #expect(profile.nextSendInputs != before, "\(name)")
+        }
+    }
+
     @available(iOS 26, *)
     @Test("Green with a half and the pairing's secrets: marked; the send seals to the half", .ambientTestKeyManager)
     func greenWithHalf() throws {

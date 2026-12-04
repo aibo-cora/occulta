@@ -138,8 +138,8 @@ struct ContactDetailV3: View {
         }
         .onChange(of: self.composeVM.draftText) { _, _ in self.scheduleDraftSave() }
         .onChange(of: self.composeVM.messages)  { _, _ in self.scheduleDraftSave() }
-        // Decrypts the 16 KB prekey record, so only when what it reads changes, not on every keystroke.
-        .onChange(of: [self.profile?.prekeyRecordEncrypted, self.profile?.maxBundleVersion], initial: true) {
+        // Decrypts the 80 KiB prekey record, so only when what it reads changes, not on every keystroke.
+        .onChange(of: self.profile?.nextSendInputs, initial: true) {
             let next = self.profile.map { self.contactManager.nextSend(for: $0.identifier) }
             self.secrecy = next?.secrecy
             self.quantumResistant = next?.quantumResistant ?? false
