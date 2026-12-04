@@ -99,8 +99,8 @@ struct PrekeyRecord: Codable, Equatable {
         var publicKey: Data?
         /// The key's ML-KEM half, when it has one: its 64-byte seed wrapped by the P-256 half (`PQ_FORWARD_SECRECY.md`
         /// §3.5), 157 bytes. One entry, two halves: using, evicting or sweeping the key removes both. `nil` for a key made
-        /// before the half existed, and while no stage writes it. The half's public key isn't stored; it is derived from
-        /// the unwrapped seed.
+        /// before the half existed, for a batch made where it couldn't be (no ML-KEM on this phone, or a pairing without exchange
+        /// secrets). The half's public key isn't stored; it is derived from the unwrapped seed.
         var kemSealedSeed: Data? = nil
     }
 

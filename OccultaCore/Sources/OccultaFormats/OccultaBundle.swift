@@ -335,7 +335,8 @@ public struct OccultaBundle: Codable {
         public let publicKey: Data
         /// ML-KEM-1024 encapsulation key (1,568 bytes) of the prekey's post-quantum half, when it has one
         /// (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §4.1). Absent from every batch before that design, and
-        /// nothing writes it yet: a batch without it encodes as it always did, and older builds ignore the key.
+        /// from one made where a half couldn't be: a batch without it encodes as it always did, and older builds ignore the
+        /// key.
         public let kemPublicKey: Data?
 
         public init(id: String, publicKey: Data, kemPublicKey: Data? = nil) {
@@ -660,7 +661,8 @@ public struct OccultaBundle: Codable {
         /// key to tag, so the field's presence says nothing. `nil` from builds before the pairing tier.
         public let routingTag: Data?
         /// An ML-KEM-1024 ciphertext (1,568 bytes), real or filler (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §4.2).
-        /// Nothing writes it yet; a slot without it encodes as it always did, and older builds ignore it.
+        /// Every slot this build writes carries it; a slot from an older build
+        /// doesn't, and encodes as it always did. Older builds ignore it.
         public let kemCiphertext: Data?
 
         public init(secrecyContext: SecrecyContext, wrappedPayload: Data, routingTag: Data? = nil, kemCiphertext: Data? = nil) {

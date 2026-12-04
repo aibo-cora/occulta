@@ -421,7 +421,8 @@ extension Manager.PrekeySecretsManager {
 /// A prekey's ML-KEM half: a software `MLKEM1024` key whose 64-byte seed is wrapped by the prekey's P-256 half.
 ///
 /// Only the wrapped seed is kept (`PrekeyRecord.OwnKey.kemSealedSeed`). The public key isn't stored, as the P-256 one
-/// isn't: it is derived by unwrapping. Neither function here is called from batch creation yet; nothing is issued.
+/// isn't: it is derived by unwrapping. `generateOwnKeys` makes them, for the first batch of an exchange, a refill and a card
+/// introduction alike.
 ///
 /// Generic over the P-256 half, which is an Enclave key in the app and a software key in tests. The ECDH is the only
 /// operation they differ in, and both give the same 32-byte output for the same key, so every other part is shared.

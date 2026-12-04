@@ -1855,14 +1855,6 @@ extension ContactManager {
 // MARK: - v3fs bundle decryption
 
 extension ContactManager {
-    /// Resolves the sender's ML-KEM quantum key material for hybrid session key derivation.
-    ///
-    /// Only called for `.forwardSecret` and `.longTermFallback` modes — the two paths
-    /// that fold quantum material into the session key. NoPQ modes never call this.
-    ///
-    /// - Throws: `quantumKeyMaterialCorrupted` if the stored ciphertext exists but
-    ///   cannot be decoded. A missing field (`nil`) is not an error — it simply means
-    ///   no quantum material was exchanged and classical derivation should be used.
     /// The exchange secrets a send to `contact` seals with: a card conversation's own, held in its state, and otherwise the
     /// pairing's from the contact's current key. What `encryptBundle` and `sendCardBundle` read, so the indicator reads the
     /// same.
@@ -1880,6 +1872,14 @@ extension ContactManager {
         Self.canSealKEM(quantumMaterial: try? self.resolveQuantumMaterial(for: sender, using: cryptoOps))
     }
 
+    /// Resolves the sender's ML-KEM quantum key material for hybrid session key derivation.
+    ///
+    /// Only called for `.forwardSecret` and `.longTermFallback` modes — the two paths
+    /// that fold quantum material into the session key. NoPQ modes never call this.
+    ///
+    /// - Throws: `quantumKeyMaterialCorrupted` if the stored ciphertext exists but
+    ///   cannot be decoded. A missing field (`nil`) is not an error — it simply means
+    ///   no quantum material was exchanged and classical derivation should be used.
     fileprivate func resolveQuantumMaterial(
         for sender: Contact.Profile,
         using cryptoOps: Manager.Crypto
