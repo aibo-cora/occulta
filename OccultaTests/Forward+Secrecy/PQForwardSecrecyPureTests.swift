@@ -252,7 +252,9 @@ struct KEMFillerTests {
         #expect(KEMCiphertextFiller.encode([0x7FF, 0], bits: 11) == Data([0xFF, 0x07, 0x00]))
         #expect(KEMCiphertextFiller.encode([0x555, 0x2AA], bits: 11) == self.unpackedExpected())
         for bits in [5, 11] {
-            let values = (0..<256).map { UInt16(($0 * 37 + 5) & ((1 << bits) - 1)) }
+            // Typed in steps: as one expression CI's compiler gave up on it.
+            let mask: Int = (1 << bits) - 1
+            let values: [UInt16] = (0..<256).map { (index: Int) -> UInt16 in UInt16((index * 37 + 5) & mask) }
             #expect(unpack(KEMCiphertextFiller.encode(values, bits: bits), bits: bits, count: 256) == values)
         }
     }
