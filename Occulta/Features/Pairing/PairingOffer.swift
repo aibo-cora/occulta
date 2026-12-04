@@ -155,7 +155,7 @@ extension PairingOffer {
     /// (`PQ_FORWARD_SECRECY.md` §4.1). One rule on both sides keeps the two digests in agreement.
     static func accepted(
         _ field: Exchange.PairingField, ours: OwnPairKeys, ourIdentity: Data?, peerIdentity: Data,
-        bothAdvertisedKEMPrekeys: Bool = false, isPoint: (Data) -> Bool = PrekeyBookkeeper.loads
+        bothAdvertisedKEMPrekeys: Bool, isPoint: (Data) -> Bool = PrekeyBookkeeper.loads
     ) -> (batch: Batch, keys: PeerPairKeys)? {
         let agreement = field.agreementKey, signing = field.signingKey
         guard isPoint(agreement), isPoint(signing) else { return nil }

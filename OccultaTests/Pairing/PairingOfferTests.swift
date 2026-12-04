@@ -109,7 +109,7 @@ struct PairingOfferTests {
         peerIdentity: Data = Data(repeating: 0x22, count: 65)
     ) throws -> (batch: PairingOffer.Batch, keys: PairingOffer.PeerPairKeys)? {
         let ours = try ours ?? PairingOffer.makeOwnPairKeys(using: SoftwareCardKeys())
-        return PairingOffer.accepted(field, ours: ours, ourIdentity: ourIdentity, peerIdentity: peerIdentity)
+        return PairingOffer.accepted(field, ours: ours, ourIdentity: ourIdentity, peerIdentity: peerIdentity, bothAdvertisedKEMPrekeys: false)
     }
 
     @Test("A well-formed field is accepted as sent")

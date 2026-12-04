@@ -356,7 +356,7 @@ struct PQBookkeeperTests {
         let keys = wireWithHalves(3)
         _ = try self.accept(keys, lastResort: nil, into: &record)
 
-        let taken = try #require(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c"))
+        let taken = try #require(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c", canSealKEM: true))
 
         #expect(taken.id == keys[0].id)
         #expect(try !holds(keys[0].kemPublicKey!, in: record))
@@ -368,8 +368,8 @@ struct PQBookkeeperTests {
         var record = PrekeyRecord.empty
         let first = wireWithHalves(1)[0], second = wireWithHalves(1)[0]
         _ = try self.accept(wireWithHalves(1), lastResort: first, into: &record)
-        _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c")
-        #expect(self.bookkeeper.lastResortPrekey(in: record, contactID: "c") != nil)
+        _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c", canSealKEM: true)
+        #expect(self.bookkeeper.lastResortPrekey(in: record, contactID: "c", canSealKEM: true) != nil)
         #expect(try holds(first.kemPublicKey!, in: record), "use doesn't remove it")
 
         _ = try self.accept(wireWithHalves(1), lastResort: second, into: &record)
@@ -866,7 +866,7 @@ struct PrekeyRecordMigrationOpenTests {
         let sender = try f.sender
         let record = try f.cm.prekeyRecord(for: sender)
         let wire = try #require(PrekeyBookkeeper().pendingBatch(
-            in: record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:)
+            in: record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:), publicKeyOfKEM: { _ in nil }
         )?.prekeys.first)
         let prekey = Prekey(id: wire.id, contactID: f.senderID, publicKey: wire.publicKey)
 

@@ -479,7 +479,7 @@ struct PQSendSealingTests {
         // No halves: the batch is as it was.
         record.ownBatches[0].keys = (0..<15).map { _ in key(seed: false) }
         record.ownBatches[0].lastResort = key(seed: false)
-        let plain = try #require(PrekeyBookkeeper().pendingBatch(in: record, publicKeyOfBlob: { $0.prefix(65) }))
+        let plain = try #require(PrekeyBookkeeper().pendingBatch(in: record, publicKeyOfBlob: { $0.prefix(65) }, publicKeyOfKEM: { _ in nil }))
         #expect(plain.prekeys.count == 15 && plain.prekeys.allSatisfy { $0.kemPublicKey == nil } && plain.lastResort?.kemPublicKey == nil)
     }
 }

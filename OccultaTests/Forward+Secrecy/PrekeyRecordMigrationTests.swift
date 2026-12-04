@@ -260,7 +260,7 @@ struct PrekeyRecordUnmigratedRowTests {
 
         // A send takes one of the contact's keys, and stores the record.
         var record = try cm.prekeyRecord(for: row)
-        #expect(PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: row.identifier) != nil)
+        #expect(PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: row.identifier, canSealKEM: true) != nil)
         try cm.store(record, for: row)
 
         try DatabaseMigration.migratePrekeyRecords(modelContext: cm.modelContext)

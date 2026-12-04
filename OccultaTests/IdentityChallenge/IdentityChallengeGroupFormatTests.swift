@@ -167,7 +167,8 @@ private struct ForwardSecretFixture {
     /// One of the keys in our pending batch, as Alice holds it.
     func prekey(_ index: Int) throws -> Prekey {
         let batch = try #require(PrekeyBookkeeper().pendingBatch(
-            in: try self.cm.prekeyRecord(for: self.profile), publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:)
+            in: try self.cm.prekeyRecord(for: self.profile), publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:),
+            publicKeyOfKEM: { _ in nil }
         ))
         let wire = batch.prekeys[index]
         return Prekey(id: wire.id, contactID: "alice", publicKey: wire.publicKey)

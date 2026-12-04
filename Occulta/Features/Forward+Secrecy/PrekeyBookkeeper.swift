@@ -75,7 +75,7 @@ struct PrekeyBookkeeper {
     /// A key with an ML-KEM half is sealed to with §3.1 only (`PQ_FORWARD_SECRECY.md` §3.3). When the sender can't do that
     /// (`canSealKEM` is false: no ML-KEM, or the pairing's exchange secrets unreadable) such a key is skipped and left in
     /// the record, as though this contact's keys had run out: it is never sealed to the old way, and it isn't spent.
-    func takeInboundPrekey(from record: inout PrekeyRecord, contactID: String, canSealKEM: Bool = true) -> Prekey? {
+    func takeInboundPrekey(from record: inout PrekeyRecord, contactID: String, canSealKEM: Bool) -> Prekey? {
         var batchIndex = 0
         while batchIndex < record.inboundBatches.count {
             var keys = record.inboundBatches[batchIndex].keys
@@ -109,7 +109,7 @@ struct PrekeyBookkeeper {
     /// The contact's last-resort key, for when `takeInboundPrekey` finds none left. Not removed: it may be sealed
     /// to again until their next batch replaces it (§3.1). `nil` if it doesn't load as a point, which sends in the
     /// long-term mode (Bug 204), and if it has an ML-KEM half the sender can't seal to (`canSealKEM`, as above).
-    func lastResortPrekey(in record: PrekeyRecord, contactID: String, canSealKEM: Bool = true) -> Prekey? {
+    func lastResortPrekey(in record: PrekeyRecord, contactID: String, canSealKEM: Bool) -> Prekey? {
         record.inboundLastResort.flatMap { Self.loads($0.publicKey) && ($0.kemPublicKey == nil || canSealKEM) ? $0 : nil }
             .map { Prekey(id: $0.id, contactID: contactID, publicKey: $0.publicKey, kemPublicKey: $0.kemPublicKey) }
     }
@@ -153,7 +153,7 @@ struct PrekeyBookkeeper {
     /// (`publicKeyOfKEM`, `PQ_FORWARD_SECRECY.md` §3.5): it isn't stored, as the P-256 one isn't. A key whose half won't
     /// give one is left out with the key, so a batch is never mixed.
     func pendingBatch(
-        in record: PrekeyRecord, publicKeyOfBlob: (Data) -> Data?, publicKeyOfKEM: (PrekeyRecord.OwnKey) -> Data? = { _ in nil }
+        in record: PrekeyRecord, publicKeyOfBlob: (Data) -> Data?, publicKeyOfKEM: (PrekeyRecord.OwnKey) -> Data?
     ) -> OutboundBatch? {
         guard let batch = record.ownBatches.first(where: \.isPending) else { return nil }
         let wire = { (key: PrekeyRecord.OwnKey) -> OccultaBundle.WirePrekey? in

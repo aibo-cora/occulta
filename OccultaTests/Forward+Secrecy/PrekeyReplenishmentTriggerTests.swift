@@ -97,7 +97,7 @@ private struct Fixture {
 
     var pendingBatch: PrekeyBookkeeper.OutboundBatch? {
         get throws {
-            PrekeyBookkeeper().pendingBatch(in: try self.record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:))
+            PrekeyBookkeeper().pendingBatch(in: try self.record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:), publicKeyOfKEM: { _ in nil })
         }
     }
 
