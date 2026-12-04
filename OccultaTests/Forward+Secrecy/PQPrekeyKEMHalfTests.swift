@@ -201,6 +201,60 @@ private func keychainItemCount() -> Int {
 }
 
 @MainActor
+@Suite("PrekeySecretsManager — a batch's halves are all made or none")
+struct PQAttachingHalvesTests {
+
+    private struct Failed: Error {}
+
+    private func keys(_ count: Int) -> [PrekeyRecord.OwnKey] {
+        (0..<count).map { _ in PrekeyRecord.OwnKey(id: recordID(), blob: Data([1, 2, 3]), publicKey: nil) }
+    }
+
+    @Test("Every key gets the seed made for its own ID")
+    func allGetOne() throws {
+        let batch = self.keys(4)
+
+        let halved = try #require(Manager_.attachingHalves(to: batch, attempts: 3) { _, id in id + Data([9]) })
+
+        #expect(halved.map(\.kemSealedSeed) == batch.map { $0.id + Data([9]) })
+        #expect(halved.map(\.id) == batch.map(\.id), "nothing else about a key changes")
+    }
+
+    @Test("A half that fails is tried again, and the batch keeps its halves")
+    func retried() throws {
+        var calls = 0
+        let halved = try #require(Manager_.attachingHalves(to: self.keys(3), attempts: 3) { _, _ in
+            calls += 1
+            if calls == 1 || calls == 2 { throw Failed() }
+            return Data([7])
+        })
+
+        #expect(halved.allSatisfy { $0.kemSealedSeed == Data([7]) })
+        #expect(calls == 5, "two failures on the first key, then one try each")
+    }
+
+    @Test("A key whose half can't be made in the tries given leaves the whole batch without halves")
+    func givenUp() {
+        var calls = 0
+        let halved = Manager_.attachingHalves(to: self.keys(3), attempts: 3) { _, id in
+            calls += 1
+            if calls > 1 { throw Failed() }   // the first key is made; the second never is
+            return id
+        }
+
+        #expect(halved == nil, "never a batch with halves on some keys")
+        #expect(calls == 1 + 3, "the tries stop at the attempts")
+    }
+
+    @Test("A key with no blob can't have a half")
+    func noBlob() {
+        let batch = [PrekeyRecord.OwnKey(id: recordID(), blob: nil, publicKey: Data())]
+
+        #expect(Manager_.attachingHalves(to: batch, attempts: 3) { _, id in id } == nil)
+    }
+}
+
+@MainActor
 @Suite("PrekeySecretsManager — an ML-KEM half, with an Enclave P-256 half", .serialized)
 struct PQPrekeyKEMHalfEnclaveTests {
 

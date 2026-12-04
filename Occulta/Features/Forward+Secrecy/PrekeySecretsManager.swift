@@ -46,20 +46,41 @@ extension Manager {
 
         /// `count` prekeys as record entries: Enclave blobs, each with its own ID, and with `withHalves` each also with its
         /// ML-KEM half (`PQ_FORWARD_SECRECY.md` §3.5), wrapped by the key's own P-256 half under that ID. All the keys have
-        /// a half or none: a half that can't be made, or an OS with no ML-KEM, gives keys without any, which every build can
-        /// use, rather than failing the receive the batch follows. The one place a batch is made, so the first batch of an
-        /// exchange, a refill and a card introduction take the same path, and the work is the same at every depth.
+        /// a half or none: an OS with no ML-KEM, or a half that still can't be made after `halfAttempts` tries, gives keys
+        /// without any, which every build can use, rather than failing the receive the batch follows. The one place a batch
+        /// is made, so the first batch of an exchange, a refill and a card introduction take the same path, and the work
+        /// is the same at every depth.
+        ///
+        /// A failed half is tried again before the batch gives them up, because the likely cause is the Enclave's load for
+        /// that moment. Nothing records the fallback: a log or a flag on the contact would be a trace of it, and the next
+        /// batch tries again.
         func generateOwnKeys(count: Int, withHalves: Bool) throws -> [PrekeyRecord.OwnKey] {
             let plain = try self.generateEnclaveKeys(count: count).map {
                 PrekeyRecord.OwnKey(id: PrekeyBookkeeper.newOwnKeyID(), blob: $0, publicKey: nil)
             }
             guard withHalves, #available(iOS 26, *) else { return plain }
-            var halved = plain
+            return Self.attachingHalves(to: plain, attempts: Self.halfAttempts) { blob, prekeyID in
+                try Self.makeKEMHalf(forBlob: blob, prekeyID: prekeyID).sealedSeed
+            } ?? plain
+        }
+
+        /// Tries for each key's half up to `halfAttempts` times.
+        static let halfAttempts = 3
+
+        /// `keys` with a wrapped seed on each, or `nil` if any key's half can't be made in `attempts` tries: a batch is
+        /// all halves or none, so one that can't is not kept. `makeSealedSeed` takes a key's blob and its ID.
+        static func attachingHalves(
+            to keys: [PrekeyRecord.OwnKey], attempts: Int, makeSealedSeed: (Data, Data) throws -> Data
+        ) -> [PrekeyRecord.OwnKey]? {
+            var halved = keys
             for index in halved.indices {
-                guard let blob = halved[index].blob,
-                      let half = try? Self.makeKEMHalf(forBlob: blob, prekeyID: halved[index].id)
-                else { return plain }
-                halved[index].kemSealedSeed = half.sealedSeed
+                guard let blob = halved[index].blob else { return nil }
+                var sealedSeed: Data?
+                for _ in 0..<attempts where sealedSeed == nil {
+                    sealedSeed = try? makeSealedSeed(blob, halved[index].id)
+                }
+                guard let sealedSeed else { return nil }
+                halved[index].kemSealedSeed = sealedSeed
             }
             return halved
         }
