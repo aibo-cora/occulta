@@ -36,6 +36,7 @@ struct ContactsV2: View {
     /// The contact whose details open with the cursor in compose.
     @State private var focusComposeFor: String?
     @State private var importingCardFile = false
+    @State private var browsingContacts = false
     @State private var cardImportData: CardImportData?
     @State private var cardFileError = false
 
@@ -226,6 +227,9 @@ struct ContactsV2: View {
                             Button { self.creatingNewContact = true } label: {
                                 Label("New contact", systemImage: "person.badge.plus")
                             }
+                            Button { self.browsingContacts = true } label: {
+                                Label("Browse contacts", systemImage: "person.crop.rectangle.stack")
+                            }
                             Button { self.importingCardFile = true } label: {
                                 Label("Import card", systemImage: "square.and.arrow.down")
                             }
@@ -243,6 +247,12 @@ struct ContactsV2: View {
             }
             .sheet(isPresented: self.$creatingNewGroup) {
                 Group.FormV3()
+            }
+            .sheet(isPresented: self.$browsingContacts) {
+                ContactPicker { contacts in
+                    self.browsingContacts = false
+                    self.importPicked(contacts)
+                }
             }
             .sheet(item: self.$cardImportData) { card in
                 CardImportSheet(data: card.data) { request in
@@ -318,6 +328,17 @@ struct ContactsV2: View {
             return
         }
         self.cardImportData = CardImportData(data: data)
+    }
+
+    private func importPicked(_ contacts: [CNContact]) {
+        guard !contacts.isEmpty else { return }
+        do {
+            try self.contactManager.importPicked(contacts, currentDepth: self.security.currentDepth)
+        } catch {
+            #if DEBUG
+            debugPrint("importPicked error: \(error.localizedDescription)")
+            #endif
+        }
     }
 
     private func fetchContacts(with identifiers: [String]) {

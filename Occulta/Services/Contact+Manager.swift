@@ -249,6 +249,29 @@ class ContactManager {
         try self.modelContext.save()
     }
 
+    /// Imports contacts picked in `ContactPicker`, skipping any this depth already holds.
+    ///
+    /// `ContactAccessButton` stopped offering a contact once it was granted, which kept the
+    /// same one from being imported twice. The picker lists everything, so the check is ours.
+    /// It looks only at contacts visible at `currentDepth`: a contact hidden at this depth
+    /// must not be what makes a pick vanish, or the pick would reveal it.
+    func importPicked(_ cnContacts: [CNContact], currentDepth: Int = 0) throws {
+        guard let key = try Manager.Ambient.keyManager.createHybridLocalEncryptionKey() else {
+            throw Errors.encryptionFailed
+        }
+
+        let held = Set(try self.fetchAllContacts()
+            .filter { $0.isVisible(atDepth: currentDepth, usingKey: key) }
+            .compactMap { contact -> String? in
+                guard let data = Data(base64Encoded: contact.identifier),
+                      let plain = try? self.cryptoManager.decrypt(data: data)
+                else { return nil }
+                return String(data: plain, encoding: .utf8)
+            })
+
+        try self.createContacts(from: cnContacts.filter { !held.contains($0.identifier) }, currentDepth: currentDepth)
+    }
+
     func save(contacts: [Contact.Draft]) throws {
         for contact in contacts {
             try self.save(contact: contact)
