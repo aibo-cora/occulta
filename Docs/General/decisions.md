@@ -1287,6 +1287,8 @@ the share staging key.
 
 **Decision:**
 - **15a.** The passphrase work's new per-install Enclave key is a keychain item.
+  *Reversed 2026-12-03 by the owner ("The passphrase design's open decisions, 2026-12-03"): an Enclave blob in the
+  app container beside the store, so nothing of it outlives the app and nothing dates the opt-in after a deletion.*
 - **15b.** The identity key stays in the keychain.
   - *Revisited 2026-11-05 (`bugs.md` Bug 196, stage 2):* there is still one identity key per install, in the keychain. For a
     pairing made with pair keys it is no longer the long-term agreement key or the key that signs that pairing's slots and
@@ -1386,7 +1388,7 @@ the share staging key.
 
 **Why:** With no probation week, deleting the old store when one reseal verifies would destroy the real layer's data after a decoy-side setup.
 
-*2026-11-28 (opt-in):* kept, with a "drop that layer" choice, the same at every depth, so the migration can finish when a decoy's phrase is forgotten; the old store waits for every layer migrated or dropped, then for 4b's unlock ("The passphrase is opt-in, 2026-11-28", below). The lock screen while both paths exist is left to stage 6.
+*2026-11-28 (opt-in):* kept, with a "drop that layer" choice, the same at every depth, so the migration can finish when a decoy's phrase is forgotten; the old store waits for every layer migrated or dropped, then for 4b's unlock ("The passphrase is opt-in, 2026-11-28", below). ~~The lock screen while both paths exist is left to stage 6.~~ *2026-12-03: "Use an old PIN" on the lock screen of every install made before 2.1.0 that has opted in, and only the real depth can finish the migration ("The passphrase design's open decisions, 2026-12-03").*
 
 ## The coercion gate under independent spaces: lock-off for everyone, with one warning
 
@@ -1882,7 +1884,7 @@ who wants a classical pairing revokes the contact's key and exchanges again (`bu
 - *Gap 2, the lock screen showing opt-in:* **a stated limit.** It shows the lock type, not how many spaces; a PIN install can hold layers as a phrase install can hold spaces. Once an install opts in its files show it too. Not chosen: a deadline for everyone; keeping it open.
 - *Gap 3, the fallback after Migrate Now:* **4b for every install,** with the old store as the fallback until the first cold-launch unlock that opens a space with content. Not chosen: deleting at verification; a fixed 7-day window.
 
-**Open, needs a decision:** when today's store and its code are retired. Until then every install made before 2.1.0 that hasn't opted in keeps it; retiring it means required setup at that release (finding 1 again, later) or the PIN path kept for good. To be decided after 2.1.0 ships, the same for every install. With this entry the rollout's status is "Decided, not built".
+**Open, needs a decision:** when today's store and its code are retired. Until then every install made before 2.1.0 that hasn't opted in keeps it; retiring it means required setup at that release (finding 1 again, later) or the PIN path kept for good. ~~To be decided after 2.1.0 ships, the same for every install.~~ *2026-12-03: decided while planning the release that follows 2.1.0, the same for every install; with no telemetry the opt-in count can't be known ("The passphrase design's open decisions, 2026-12-03").* With this entry the rollout's status is "Decided, not built".
 
 **Not chosen:** required setup at the first unlock (decision 10); a deferral with a release-wide deadline; §F's silent move (gap 1).
 
@@ -1941,3 +1943,89 @@ space, so it shows nothing about other spaces.
 
 **Full reasoning:** `Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` summary and §2.2; mockup
 `Docs/v2.0.0/mockups/passphrase-entry.html`.
+
+## The passphrase design's open decisions, 2026-12-03
+
+**Status:** Decided 2026-12-03 by the owner, one at a time. Not built. The items `PASSPHRASE_ROLLOUT.md` and the UX
+review still listed as open, needs a decision, after 2026-11-29.
+
+**Decisions:**
+- *The phrase on screen and in captures (UX finding 8):* on the screen that shows a generated phrase and on every
+  entry screen (the ladder and the lock screen), the words are drawn inside a secure text field's layer, which iOS
+  leaves out of screenshots and screen recordings. Behind it, as a backstop: while the screen is recorded or mirrored
+  (`sceneCaptureState`) the words are hidden and the entry pane reads "Stop screen recording or mirroring to enter
+  your phrase"; after a screenshot a notice gives the steps to remove it (Photos, then Recently Deleted), and on the
+  setup screen offers a new phrase, since nothing is written yet; a "Cover the words" button; and copy that a
+  screenshot is no place to keep a phrase. Nothing records that a capture happened. The layer behaviour is
+  undocumented, so each release's manual checklist screenshots both screens once.
+- *The lock screen while PIN and phrase paths coexist (8a; UX finding 11):* every install made before 2.1.0 that
+  has opted in has "Use an old PIN" on its lock screen, until today's store is retired, the same on all of them.
+  With no old store behind it, a PIN fails exactly as a wrong PIN does today: the same wait, the same message,
+  nothing stored differently, with the same attempt limits as today's PIN lock screen. With 4b applied per layer: a
+  migrated layer's old copy and its PIN leave the old store at the first cold-launch unlock of its own new space with
+  content, and the old store goes when no layer is left in it. The link is a field in that space's sealed manifest
+  row, cleared when the layer is released. A coercer who forced Migrate Now at a decoy then sees what every such
+  install shows, before and after that unlock.
+- *"Drop that layer" chosen at a decoy (8a):* only the real depth can finish the migration; nothing done at a decoy,
+  its own setup included, makes the old store deletable (4b). The choice appears only in the real depth's sitting
+  (Rule 2), at the step that asks again for a layer that already migrated alone; no decoy's flow has that step, nor
+  does the real depth's on an install where nothing migrated alone. Dropping a layer leaves its old-store copy
+  behind so the migration can finish; its rows in the new store stay as they are, open under its phrase if it comes
+  back, and the copy says so. Tests: Migrate Now at a decoy, then a cold-launch unlock of that decoy with content,
+  leaves the old store and the real layer, which the real PIN still opens; a drop at the real depth migrates every
+  other layer and leaves the dropped layer's rows untouched.
+- *A file refused in the wrong space (UX finding 15):* Occulta keeps no copy, as since Bug 101; a refusal never
+  deletes an original outside the app's container. The refusal screen offers "Save a copy to Files" for every
+  refused file in every space: the still-sealed bytes, to a place the user picks. It covers a file sent by AirDrop
+  straight into Occulta, of which there is no other copy.
+- *The phrase key (15a, reversed):* the per-install Enclave key of the `ECDH(d, P)` term is a CryptoKit Enclave
+  blob in the app container beside the store, as pair keys and prekeys are, not a keychain item. It is created with
+  the store: at first launch on an install made on 2.1.0, at opt-in on an older one. Nothing of it outlives the app,
+  so nothing dates the opt-in after a deletion; while the app is installed the store file's own date shows it,
+  within gap 2's stated limit.
+- *One identity key across a person's pairings in two spaces (15b):* a stated limit. Step 16's guidance says that
+  pairing one person in two spaces lets their phone show both pairings are you. Telling the two records apart is
+  already done by each pairing's routing key and pair keys.
+- *Pairings made on 2.0.1 to 2.0.4 (§8, 31):* the same "pair in person again to upgrade" note as pairings made
+  before 2.0.1, in every space on every install that has one, gone when the pairing is replaced. Stage 4 finds them
+  by a marker from 2.0.5's derivation if one is stored, or by the pairing date.
+- *Introduction cards' routing switch (Bug 196):* a stated limit for 2.1.0, no worse than 2.0.0 and with no depth
+  observable; revisited when the card format next changes.
+- *When today's store is retired:* still open, between required setup at that release and the PIN path kept for
+  good, but decided while planning the release that follows 2.1.0, whatever its number. The app sends no telemetry,
+  so "how many installs have opted in" can't be known. It also bounds "Use an old PIN".
+- *Stage 6's screens (UX findings 5d, 7, 9, 10, 12, 13, 14, 16, 17):*
+  - "Add another space" in Settings → Security on every install with the lock on, in every space: the first setup's
+    flow (generate, show, ladder, write); the copy says a made-up phrase at the lock screen opens an empty space,
+    not a protected one, and asks for something in the new space; a contact can be added by hand in a fresh space.
+  - Erase All Data becomes "Erase this data": "Deletes the contacts, vault and messages you can see right now. Keys
+    that belong to this iPhone stay on it; resetting the iPhone removes them. Your phrase will still open Occulta."
+    The last sentence is left out with no lock. The empty state follows, with a line pointing to the iPhone's
+    reset. No erase after a number of wrong tries.
+  - The lock toggle becomes "Remove the lock" and "Set a new phrase", each stating its cost; after a new phrase the
+    screen says the previous one now opens an empty space; the reseal shows progress and can't be cancelled.
+  - "Forgot your phrase?" on every lock screen with a lock: the vault comes back only from a Shamir backup, nothing
+    restores contacts, and starting again means deleting the app and pairing again in person. One rule for every
+    phrase: "If you write it down, keep it where whoever might take your phone won't look."
+  - Accessibility: a notice when VoiceOver speaks through the speaker, "word 3 of 7 entered", Move up and Move down
+    on the ladder, Dynamic Type to a limit and then a larger-key layout, dot state by shape, a hardware keyboard
+    (letters only, the same rules), Switch Control and Voice Control labels, and left to right in every language.
+    The copy says a phrase can't be typed while the screen is mirrored.
+  - A "hear it" button on the setup and ladder screens (on-device speech, nothing stored); the key layout (QWERTY,
+    AZERTY, QWERTZ) is one install-wide setting, not detected. No swaps and no translations.
+  - A clear-all on the entry screen; no press-and-hold to show the words.
+  - Finding 16's strings are rewritten in stage 6 with counsel; the generated words show as a numbered column; no
+    "Show new words", so phrases stay exactly as drawn, except the new phrase offered after a screenshot.
+- *Bug 120:* stays open, needs a decision. Rewriting random noise rows each session doesn't close it: across several
+  images a contact edited often changes the same row again and again, while such churn picks rows at random.
+
+**Not chosen:** reacting to captures without keeping the words out of them, or covering only the setup screen; a
+PIN/phrase toggle only while layers remain (it tells the coercer other layers exist) or the old-PIN entry in
+Settings (the same, one step deeper); letting a decoy drop itself; keeping refused files in the container to retry
+them; a keychain phrase key, at opt-in or on every install at 2.1.0's first launch; a per-pairing hash on screen,
+dropping the identity key from the exchange, or an identity key per space (only new pairings, every use of the key);
+no note for pairings made on 2.0.1 to 2.0.4; building the card switch in 2.1.0; choosing the retirement now; a
+press-and-hold reveal; detecting the keyboard layout; "Show new words"; closing Bug 120 as a stated limit.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary, §2.2, §3.1, §3.3, §5, §6 (15a, 15b) and §8, items 8, 24, 30
+and 31; `PASSPHRASE_UX_REVIEW.md` §F.

@@ -10609,7 +10609,10 @@ only when someone uses it (the "decoys go stale" cost, accepted).
   is rebuilt with `VACUUM INTO` a new file when it closes after a session that added a row. Not built or measured.
 - **Status: still open, needs a decision.** It is recorded as a limit, not accepted. *Confirmed 2026-11-27 by the
   owner: kept open, since no fix is known and a later mechanism should be weighed against it; the rollout's wording
-  now says the same.*
+  now says the same.* *2026-12-03, by the owner: still open* (`decisions.md`, 2026-12-03). Rewriting a random number
+  of noise rows in every session doesn't close it: a single changed row would gain a cover story, but across several
+  images a contact edited often changes the same row again and again, while such churn picks rows at random, so the
+  pattern picks out live rows.
 
 ---
 
@@ -13938,8 +13941,9 @@ other keys (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md`, decision 15). Not verified on a
 - **Decided 2026-11-27 by the owner: older keychain images are a stated limit.** A keychain image taken before stage 4
   deletes the legacy prekeys keeps their tags; no code reaches it. The passphrase release's user guidance (step 16)
   says so (`PASSPHRASE_ROLLOUT.md` §4; `decisions.md`, 2026-11-27).
-- **Decided 2026-10-19 by the owner (decision 15):** per-install keys stay in the keychain, the new phrase key
-  included. Erase All Data deletes the share staging key, built and merged 2026-10-19 (PR #118, with #119's
+- **Decided 2026-10-19 by the owner (decision 15):** per-install keys stay in the keychain, ~~the new phrase key
+  included~~ *(2026-12-03, by the owner: the new phrase key is an Enclave blob in the app container instead, so it goes
+  with the app and nothing of it dates the opt-in after a deletion; rollout §6, 15a)*. Erase All Data deletes the share staging key, built and merged 2026-10-19 (PR #118, with #119's
   sweep of unread `inbound/` handoffs).
 - ~~**Still open, needs a decision:** the legacy keychain prekeys, and the shard custody key.~~ *Decided 2026-11-15
   (above).* *2026-11-28 (opt-in):* both go when an install opts in; one that hasn't keeps them.
@@ -15913,6 +15917,9 @@ carries the rule the tiers above it do: no build numbered 2.0.1 or later may shi
    in-person check of a key (after an identity rotation, say), and removing it from every depth would lose that to
    close a link a key per pairing closes properly: the hash shown would then be that pairing's own. Revisit if
    decision 2 is not taken, since then the hashes are the cheap way to raise the bar for a coercer at an unlocked app.
+   *2026-12-03, under spaces (rollout §6, 15b):* the identity key is still exchanged, so one person paired in two of
+   your spaces holds it in both records. Decided by the owner as a stated limit, in step 16's guidance: that person's
+   own names for the records show the same, and an identity key per space would cover only pairings made after it.
 4. **Routing and depth.** `fetchAllContacts()` is not filtered by depth: `identifyOwner` matches every non-deleted
    contact, and the visibility gate runs later, in `buildOwnedBasket`. The label match inherits that.
    **Closed 2026-11-04: same as today, by design.** A slot is opened, and a prekey consumed, for a contact hidden at
@@ -15951,7 +15958,8 @@ carries the rule the tiers above it do: no build numbered 2.0.1 or later may shi
   secret from `ss1` and `ss2` would help only after the first reply, since the first messages exist before either side
   holds both. Deferred because it is a different mechanism (a second fixed-size sealed state with its own capacity test,
   a new point where a secret is made, tests that need an Enclave) in a state machine that shipped a release ago, for a
-  narrow gain. See the card SPEC §4.3.
+  narrow gain. See the card SPEC §4.3. *2026-12-03, by the owner: a stated limit for 2.1.0, revisited when the card
+  format next changes (rollout §8, 30).*
 - **A mixed group: decided 2026-11-04, a transitional residual, accepted by the owner; re-decided 2026-11-05 for 2.0.1 without the swap, so it no longer
   shrinks by itself: a group with one contact whose pairing has no routing key carries the identity fingerprint until that pairing is re-made.** One recipient without a secret
   keeps the real identity fingerprint and shared proof in the header for the whole file, which any holder of the sender's
