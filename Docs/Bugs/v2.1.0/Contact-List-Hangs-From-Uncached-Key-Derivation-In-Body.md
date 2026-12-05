@@ -29,10 +29,10 @@ A process-level cache of the local DB key. The sibling doc rejected it: the key 
 
 The key is derived once per `body` pass and every field the pass opens uses it (`decrypt(using:)`), the same convention as `Group.FormV3.computeEligibility` and the vault fixes. Not a cache: nothing outlives the pass, and the key is never stored in a child view's property (that would keep it for the view's lifetime), so the children that need it derive their own once per body.
 
-- `ContactListFilter.listing(_:atDepth:matching:usingKey:)`: visibility, names, search and sort for the list in one pass; the list body, `isEmptyList` and the footer count read it, and `statusAndCard(using:ourHash:)` and `allRecipientIdentifiers(from:usingKey:)` take the same key. No key gives an empty listing.
+- `ContactListFilter(depth:search:)`: a struct made once per pass that holds the key. Its `listing(_:)` gives visibility, names, search and sort for the list in one pass; the list body, its empty state and the footer count read it (`isEmptyList` is gone: the empty state is `listing(...).visible.isEmpty`), `groups(_:)` searches and sorts groups by name under the same key, and `statusAndCard(using:ourHash:)` and `allRecipientIdentifiers(from:usingKey:)` take the same key. No key means no filter (the init returns nil), which callers treat as an empty list. The keyless `visibleContacts`, `sortedContacts` and `sortedGroups` statics are gone, so the contacts tab, the card import sheet and the share picker all use this one implementation.
 - `ContactDetailV2`: `headerText(key:)`, `shown(key:)` (status and card), `composeBlock(key:firstName:shown:)`; `ContactInfoSectionV2` builds `phones` and `emails` once per body; `ComposeHeroV2` takes `firstName` from the screen.
 - Keyed readers beside the per-call ones, each pair sharing one private core: `hasInPersonKeys(using:ourHash:)`, `statusAndCard(using:ourHash:)`, `pairingCapabilities(using:)`, `encryptionSchemeLabel(using:)`.
-- Tests: `ContactListFilterListingTests`, `ContactStatusUnderKeyTests`, `PairingCapabilitiesUnderKeyTests`: the keyed form equals the per-call form.
+- Tests: `ContactListFilterListingTests` (order and the depth cut, stated outright now that there is no per-call form to compare with), `ContactStatusUnderKeyTests`, `PairingCapabilitiesUnderKeyTests`: the keyed form equals the per-call form.
 
 ## Result on the iPhone 15 Pro
 

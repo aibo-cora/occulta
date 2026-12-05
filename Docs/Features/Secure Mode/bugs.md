@@ -14438,7 +14438,7 @@ At a duress depth that hides every contact, the screen showed a 0/0/0 trust summ
 
 ### Fix
 
-`ContactListFilter.isEmptyList(_:atDepth:)` answers from the contacts visible at the depth, and both conditions read it through `ContactsV2.isListEmpty`.
+`ContactListFilter(depth:search:)?.listing(_:).visible` answers from the contacts visible at the depth, and both conditions read it through `ContactsV2.isListEmpty`. (This was `ContactListFilter.isEmptyList(_:atDepth:)` until the list read everything under one key; `ContactsEmptyStateDepthTests` pins the same behaviour on `listing`.)
 
 The rest of the file was checked for the same pattern and needs no change:
 

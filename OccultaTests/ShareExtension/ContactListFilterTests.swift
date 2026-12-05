@@ -2,7 +2,7 @@
 //  ContactListFilterTests.swift
 //  OccultaTests
 //
-//  `ContactListFilter` is what both the contacts tab and the share-recipient picker use to
+//  `ContactListFilter` is what the contacts tab, the card import sheet and the share-recipient picker use to
 //  decide who is on screen at the current depth. Those two lists showing different people at
 //  the same depth is the Bug 25 / Bug 28 shape of failure, so the predicate is tested once
 //  here rather than trusted twice in `View` bodies.
@@ -50,6 +50,13 @@ private func makeProfile(
     return profile
 }
 
+// MARK: - The filter for a pass
+
+@MainActor
+private func filter(depth: Int = 0, search: String = "") throws -> ContactListFilter {
+    try #require(ContactListFilter(depth: depth, search: search))
+}
+
 // MARK: - Depth filtering
 
 @MainActor
@@ -62,22 +69,22 @@ struct ContactListFilterDepthTests {
     @Test func sensitiveContact_hiddenAtDepth1_visibleAtDepth0() throws {
         let sensitive = try makeProfile(given: "Real", family: "Only", visibleThroughDepth: 0)
 
-        #expect(ContactListFilter.visibleContacts([sensitive], atDepth: 0).count == 1)
-        #expect(ContactListFilter.visibleContacts([sensitive], atDepth: 1).isEmpty)
+        #expect(try filter(depth: 0).listing([sensitive]).visible.count == 1)
+        #expect(try filter(depth: 1).listing([sensitive]).visible.isEmpty)
     }
 
     @Test func safeContact_visibleAtBothDepths() throws {
         let safe = try makeProfile(given: "Safe", family: "Contact", visibleThroughDepth: 1)
 
-        #expect(ContactListFilter.visibleContacts([safe], atDepth: 0).count == 1)
-        #expect(ContactListFilter.visibleContacts([safe], atDepth: 1).count == 1)
+        #expect(try filter(depth: 0).listing([safe]).visible.count == 1)
+        #expect(try filter(depth: 1).listing([safe]).visible.count == 1)
     }
 
     @Test func unclassifiedContact_visibleEverywhere() throws {
         let plain = try makeProfile(given: "No", family: "Classification")
 
-        #expect(ContactListFilter.visibleContacts([plain], atDepth: 0).count == 1)
-        #expect(ContactListFilter.visibleContacts([plain], atDepth: 2).count == 1)
+        #expect(try filter(depth: 0).listing([plain]).visible.count == 1)
+        #expect(try filter(depth: 2).listing([plain]).visible.count == 1)
     }
 }
 
@@ -87,82 +94,56 @@ struct ContactListFilterDepthTests {
 @Suite("ContactListFilter — search and sort", .ambientTestKeyManager, .serialized)
 struct ContactListFilterSortTests {
 
-    @Test func sortedContacts_ordersByFamilyName() throws {
+    @Test func shown_ordersByFamilyName() throws {
         let zeta  = try makeProfile(given: "Ann",  family: "Zeta")
         let alpha = try makeProfile(given: "Bob",  family: "Alpha")
 
-        let sorted = ContactListFilter.sortedContacts([zeta, alpha], matching: "")
-        #expect(sorted.map { $0.familyName.decrypt() } == ["Alpha", "Zeta"])
+        let shown = try filter().listing([zeta, alpha]).shown
+        #expect(shown.map(\.familyName) == ["Alpha", "Zeta"])
     }
 
-    @Test func sortedContacts_fallsBackToGivenName_whenNoFamilyNames() throws {
+    @Test func shown_fallsBackToGivenName_whenNoFamilyNames() throws {
         let bea = try makeProfile(given: "Bea")
         let abe = try makeProfile(given: "Abe")
 
-        let sorted = ContactListFilter.sortedContacts([bea, abe], matching: "")
-        #expect(sorted.map { $0.givenName.decrypt() } == ["Abe", "Bea"])
+        let shown = try filter().listing([bea, abe]).shown
+        #expect(shown.map(\.givenName) == ["Abe", "Bea"])
     }
 
-    @Test func sortedContacts_searchMatchesOrganization() throws {
+    @Test func search_matchesOrganization() throws {
         let one = try makeProfile(given: "Ann", family: "Zeta", organization: "Acme Logistics")
         let two = try makeProfile(given: "Bob", family: "Alpha", organization: "Other")
 
-        let filtered = ContactListFilter.sortedContacts([one, two], matching: "acme")
-        #expect(filtered.count == 1)
-        #expect(filtered.first?.familyName.decrypt() == "Zeta")
+        let shown = try filter(search: "acme").listing([one, two]).shown
+        #expect(shown.count == 1)
+        #expect(shown.first?.familyName == "Zeta")
     }
 
-    @Test func sortedGroups_ordersByName_andFiltersBySearch() throws {
+    @Test func groups_orderByName_andFilterBySearch() throws {
         let zulu  = try Group(name: "Zulu")
         let alpha = try Group(name: "Alpha")
 
-        #expect(ContactListFilter.sortedGroups([zulu, alpha], matching: "").map { $0.readName() } == ["Alpha", "Zulu"])
-        #expect(ContactListFilter.sortedGroups([zulu, alpha], matching: "zu").map { $0.readName() } == ["Zulu"])
+        #expect(try filter().groups([zulu, alpha]).map { $0.readName() } == ["Alpha", "Zulu"])
+        #expect(try filter(search: "zu").groups([zulu, alpha]).map { $0.readName() } == ["Zulu"])
+    }
+
+    @Test func groups_withAnUnreadableName_sortFirstAndMatchNoSearch() throws {
+        let nameless = try Group(name: "Gone")
+        nameless.encryptedName = nil
+        let alpha = try Group(name: "Alpha")
+
+        #expect(try filter().groups([alpha, nameless]).map { $0.readName() } == [nil, "Alpha"])
+        #expect(try filter(search: "al").groups([alpha, nameless]).map { $0.readName() } == ["Alpha"])
     }
 }
 
-// MARK: - Group eligibility
+// MARK: - The whole listing
 
+/// What the contacts list's body, the card import sheet and the share picker's model each draw from, so the
+/// screens cannot show different people at the same depth (Bug 25 / Bug 28).
 @MainActor
-@Suite("ContactListFilter — group eligibility", .ambientTestKeyManager, .serialized)
-struct ContactListFilterGroupTests {
-
-    @Test func groupWithMembersAtDepth_isOffered() throws {
-        let group = try Group(name: "Field Team")
-        try group.addMember(UUID().uuidString, atDepth: 0)
-
-        #expect(ContactListFilter.groupsWithMembers([group], atDepth: 0).count == 1)
-    }
-
-    /// Membership is per-depth (Bug 73). A group populated only at depth 0 has nobody in it
-    /// at depth 1, and `encryptGroupBundle` would throw `groupHasNoMembers` — so the picker
-    /// must not offer it there.
-    @Test func groupEmptyAtCurrentDepth_isNotOffered() throws {
-        let group = try Group(name: "Field Team")
-        try group.addMember(UUID().uuidString, atDepth: 0)
-
-        #expect(ContactListFilter.groupsWithMembers([group], atDepth: 1).isEmpty)
-    }
-
-    @Test func groupWithNoMembersAnywhere_isNotOffered() throws {
-        let group = try Group(name: "Empty")
-
-        #expect(ContactListFilter.groupsWithMembers([group], atDepth: 0).isEmpty)
-    }
-}
-
-// MARK: - One key for the pass
-
-/// `listing` is `visibleContacts`, `isEmptyList` and `sortedContacts` under a key derived once, for the contacts
-/// list's body. It has to give exactly what those three give, since the share picker still uses them and the two
-/// screens must not show different people (Bug 25 / Bug 28).
-@MainActor
-@Suite("ContactListFilter — listing under one key", .ambientTestKeyManager, .serialized)
+@Suite("ContactListFilter — listing", .ambientTestKeyManager, .serialized)
 struct ContactListFilterListingTests {
-
-    private func key() throws -> SymmetricKey {
-        try #require(try Manager.Ambient.keyManager.createHybridLocalEncryptionKey())
-    }
 
     private func fixtures() throws -> [Contact.Profile] {
         [
@@ -175,36 +156,58 @@ struct ContactListFilterListingTests {
         ]
     }
 
-    @Test(arguments: [0, 1, 2], ["", "acme", "an", "zz"])
-    func listing_matchesTheThreeCallsItReplaces(depth: Int, search: String) throws {
+    /// A contact with no family name sorts ahead of those with one, by given name.
+    @Test(arguments: [
+        (0, ["Abe", "Bea", "Bob", "Hid", "Cy", "Ann"]),
+        (1, ["Abe", "Bea", "Bob", "Cy", "Ann"]),
+        (2, ["Abe", "Bea", "Bob", "Ann"]),
+    ])
+    func shown_isTheVisibleContactsInOrder(depth: Int, expected: [String]) throws {
+        let listing = try filter(depth: depth).listing(try self.fixtures())
+
+        #expect(listing.shown.map(\.givenName) == expected)
+        #expect(listing.visible.count == expected.count)
+    }
+
+    @Test func shown_doesNotDependOnTheOrderOfTheInput() throws {
         let contacts = try self.fixtures()
-        let key = try self.key()
 
-        let expectedVisible = ContactListFilter.visibleContacts(contacts, atDepth: depth)
-        let expectedShown   = ContactListFilter.sortedContacts(expectedVisible, matching: search)
-        let listing = ContactListFilter.listing(contacts, atDepth: depth, matching: search, usingKey: key)
+        let forward  = try filter().listing(contacts).shown.map(\.contact.identifier)
+        let backward = try filter().listing(contacts.reversed()).shown.map(\.contact.identifier)
 
-        #expect(listing.visible.map(\.contact.identifier) == expectedVisible.map(\.identifier))
-        #expect(listing.shown.map(\.contact.identifier) == expectedShown.map(\.identifier))
-        #expect(listing.visible.isEmpty == ContactListFilter.isEmptyList(contacts, atDepth: depth))
+        #expect(forward == backward)
+    }
+
+    @Test func search_narrowsShown_butNotVisible() throws {
+        let listing = try filter(search: "acme").listing(try self.fixtures())
+
+        #expect(listing.shown.map(\.givenName) == ["Hid", "Cy", "Ann"])
+        #expect(listing.visible.count == 6)
+    }
+
+    @Test func search_withNoMatch_leavesTheVisibleCount() throws {
+        let listing = try filter(search: "zz").listing(try self.fixtures())
+
+        #expect(listing.shown.isEmpty)
+        #expect(listing.visible.count == 6)
     }
 
     @Test func listing_carriesTheDecryptedNames() throws {
-        let listing = ContactListFilter.listing(try self.fixtures(), atDepth: 0, matching: "", usingKey: try self.key())
+        let listing = try filter().listing(try self.fixtures())
 
         #expect(listing.shown.first { $0.familyName == "Zeta" }?.givenName == "Ann")
         #expect(listing.shown.first { $0.givenName == "Abe" }?.familyName == "")
     }
 
-    @Test func listing_hiddenContactIsNotCountedAsVisible() throws {
-        let listing = ContactListFilter.listing(try self.fixtures(), atDepth: 1, matching: "", usingKey: try self.key())
+    @Test func hiddenContact_isNotCountedAsVisible() throws {
+        let listing = try filter(depth: 1).listing(try self.fixtures())
 
         #expect(listing.visible.count == 5)
         #expect(listing.visible.contains { $0.familyName == "Den" } == false)
     }
 
-    @Test func listing_withoutAKey_isEmpty() throws {
-        let listing = ContactListFilter.listing(try self.fixtures(), atDepth: 0, matching: "", usingKey: nil)
+    @Test func noContacts_isAnEmptyListing() throws {
+        let listing = try filter().listing([])
 
         #expect(listing.visible.isEmpty)
         #expect(listing.shown.isEmpty)
@@ -247,6 +250,23 @@ struct ContactStatusUnderKeyTests {
 
             #expect(keyed.status == direct.status, "\(name)")
             #expect(String(describing: keyed.card) == String(describing: direct.card), "\(name)")
+        }
+    }
+
+    /// What the contacts tab and the share picker both draw their sections from.
+    @Test func reads_matchPerCallStatus_keyedByIdentifier() throws {
+        let ours = try Manager.Ambient.keyManager.retrieveIdentity().sha256
+        let contacts = [
+            try self.contact(ownerHash: nil),
+            try self.contact(ownerHash: ours),
+            try self.contact(ownerHash: Data(repeating: 7, count: 32)),
+        ]
+
+        let reads = try filter().reads(of: contacts)
+
+        #expect(reads.count == contacts.count)
+        for contact in contacts {
+            #expect(reads[contact.identifier]?.status == contact.statusAndCard.status)
         }
     }
 

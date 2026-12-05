@@ -60,20 +60,11 @@ struct ContactsV2: View {
     }
 
     private var sortedGroups: [Group] {
-        ContactListFilter.sortedGroups(self.groups, matching: self.searchText)
+        ContactListFilter(depth: self.security.currentDepth, search: self.searchText)?.groups(self.groups) ?? []
     }
 
     private var visibleContacts: [Contact.Profile] {
-        ContactListFilter.visibleContacts(self.contacts, atDepth: self.security.currentDepth)
-    }
-
-    /// The status and card of each contact, under the pass's key. Empty without one, like the listing.
-    private func reads(of contacts: [Contact.Profile], key: SymmetricKey?) -> [String: (status: VerificationStatus, card: CardState?)] {
-        guard let key else { return [:] }
-
-        let ourHash = (try? Manager.Ambient.keyManager.retrieveIdentity())?.sha256
-
-        return Dictionary(contacts.map { ($0.identifier, $0.statusAndCard(using: key, ourHash: ourHash)) }, uniquingKeysWith: { first, _ in first })
+        ContactListFilter(depth: self.security.currentDepth)?.listing(self.contacts).visible.map(\.contact) ?? []
     }
 
     var body: some View {
@@ -117,13 +108,13 @@ struct ContactsV2: View {
                         // The one derivation of the local DB key for this pass. Every field the pass opens, the depth
                         // filter, the sort and search, the statuses and the draft marks, opens under it: each
                         // `decrypt()` would derive afresh, and this body runs on every push, pop and keystroke.
-                        let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
-                        let listing = ContactListFilter.listing(self.contacts, atDepth: self.security.currentDepth, matching: self.searchText, usingKey: key)
-                        let draftIdentifiers = key.map { Message.Draft.allRecipientIdentifiers(from: self.drafts, usingKey: $0) } ?? []
+                        let filter = ContactListFilter(depth: self.security.currentDepth, search: self.searchText)
+                        let listing = filter?.listing(self.contacts) ?? .empty
+                        let draftIdentifiers = filter.map { Message.Draft.allRecipientIdentifiers(from: self.drafts, usingKey: $0.key) } ?? []
                         let sorted = listing.shown.map(\.contact)
                         // Once per contact: the status opens the key owner hash and, with no keys, the card field.
                         // The card field is read along with it, for the contacts that needed it, so it is decrypted once.
-                        let reads = self.reads(of: sorted, key: key)
+                        let reads = filter?.reads(of: sorted) ?? [:]
                         let statuses = reads.mapValues(\.status)
                         let cardLines = reads.compactMapValues { $0.card.flatMap { CardRowLine($0) } }
                         let verified = sorted.filter { statuses[$0.identifier] == .verified }

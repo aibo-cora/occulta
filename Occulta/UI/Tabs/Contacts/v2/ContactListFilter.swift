@@ -3,8 +3,13 @@
 //  Occulta
 //
 //  Depth filtering, search, and sort order for every list of contacts or groups the user
-//  picks from. Shared by `ContactsV2` and `ShareRecipientPicker` so the two screens cannot
-//  drift — a contact hidden in one and shown in the other is the Bug 25 / Bug 28 failure.
+//  picks from. Shared by `ContactsV2`, `CardImportSheet` and `ShareRecipientsModel` so the screens cannot
+//  drift — a contact hidden in one and shown in another is the Bug 25 / Bug 28 failure.
+//
+//  One filter per pass, holding the one derivation of the local DB key. Every field a pass opens, the depth
+//  check, the names for search and sort, the statuses, opens under it: each keyless `decrypt()` derives the key
+//  afresh (the Enclave-bound derivation: hangs of 0.7 to 2 s a pass on an iPhone 15 Pro, `Docs/Bugs/v2.1.0/`), and
+//  a body runs on every push, pop and keystroke, with the sort paying for it on every comparison.
 //
 //  Lifted out of `ContactsV2`'s computed properties so it can be tested without a `View`.
 //
@@ -12,7 +17,7 @@
 import Foundation
 import CryptoKit
 
-enum ContactListFilter {
+struct ContactListFilter {
 
     /// A contact with the names the list sorts and searches by, opened once.
     struct Entry {
@@ -30,29 +35,39 @@ enum ContactListFilter {
         static let empty = Listing(visible: [], shown: [])
     }
 
-    /// `visibleContacts`, `isEmptyList` and `sortedContacts` for one pass of the list, under a key the caller
-    /// derived once. Those three open the same fields again on every call, and each open derives the key afresh
-    /// (the Enclave-bound derivation: hangs of 0.7 to 2 s a pass on an iPhone 15 Pro, `Docs/Bugs/v2.1.0/`), so the
-    /// list's body paid for them several times over, and the sort paid for them on every comparison.
-    ///
-    /// No key gives an empty listing, as `Group.FormV3.computeEligibility` does: without one `isVisible` treats
+    let depth: Int
+    let search: String
+    /// The pass's local DB key, for what the caller opens alongside the filter (the draft marks, the avatars).
+    let key: SymmetricKey
+
+    init(depth: Int, search: String = "", key: SymmetricKey) {
+        self.depth  = depth
+        self.search = search
+        self.key    = key
+    }
+
+    /// Nil when the key cannot be derived. Callers treat that as an empty list: without one `isVisible` treats
     /// every classified contact as hidden, and every contact is classified once it has been created.
-    static func listing(
-        _ contacts: [Contact.Profile],
-        atDepth depth: Int,
-        matching searchText: String,
-        usingKey key: SymmetricKey?
-    ) -> Listing {
-        guard let key else { return .empty }
+    init?(depth: Int, search: String = "") {
+        guard let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey() else { return nil }
 
+        self.init(depth: depth, search: search, key: key)
+    }
+
+    /// The contacts visible at the depth, which keeps sensitive contacts out of a duress-depth view, and those
+    /// matching the search, sorted: family name first when either side has one, given name otherwise. Search
+    /// matches the given and family names and the organization.
+    func listing(_ contacts: [Contact.Profile]) -> Listing {
         let visible = contacts
-            .filter { $0.isVisible(atDepth: depth, usingKey: key) }
-            .map { Entry(contact: $0, givenName: $0.givenName.decrypt(using: key), familyName: $0.familyName.decrypt(using: key)) }
+            .filter { $0.isVisible(atDepth: self.depth, usingKey: self.key) }
+            .map { Entry(contact: $0, givenName: $0.givenName.decrypt(using: self.key), familyName: $0.familyName.decrypt(using: self.key)) }
 
-        let matching = searchText.isEmpty ? visible : visible.filter {
-            $0.givenName.localizedStandardContains(searchText)
-            || $0.familyName.localizedStandardContains(searchText)
-            || $0.contact.organizationName.decrypt(using: key).localizedStandardContains(searchText)
+        let matching = self.search.isEmpty ? visible : visible.filter {
+            Self.matches(
+                self.search,
+                given: $0.givenName, family: $0.familyName,
+                organization: $0.contact.organizationName.decrypt(using: self.key)
+            )
         }
 
         let shown = matching.sorted {
@@ -64,50 +79,36 @@ enum ContactListFilter {
         return Listing(visible: visible, shown: shown)
     }
 
-    /// Contacts visible at `depth`. Everything classified deeper is absent from this list,
-    /// which is what keeps sensitive contacts out of a duress-depth view.
-    static func visibleContacts(_ contacts: [Contact.Profile], atDepth depth: Int) -> [Contact.Profile] {
-        contacts.filter { $0.isVisible(atDepth: depth) }
+    /// The one search rule for a contact: the given and family names and the organization. The organization is read
+    /// only when neither name matched, as the list read it, because opening it costs a decryption.
+    static func matches(_ search: String, given: String, family: String, organization: @autoclosure () -> String) -> Bool {
+        search.isEmpty
+            || given.localizedStandardContains(search)
+            || family.localizedStandardContains(search)
+            || organization().localizedStandardContains(search)
     }
 
-    /// Whether the contacts screen is in its empty state at `depth`: no trust summary, the create-contact hint.
-    /// Decided on what is visible, not on what is stored. Reading the unfiltered list tells a duress-depth
-    /// viewer whether hidden contacts exist, since a genuinely empty install shows the hint and this would not.
-    static func isEmptyList(_ contacts: [Contact.Profile], atDepth depth: Int) -> Bool {
-        self.visibleContacts(contacts, atDepth: depth).isEmpty
+    /// The one search rule for a group: its name.
+    static func matches(_ search: String, name: String) -> Bool {
+        search.isEmpty || name.localizedStandardContains(search)
     }
 
-    /// Search-filtered and sorted for display: family name first when either side has one,
-    /// given name otherwise.
-    static func sortedContacts(_ contacts: [Contact.Profile], matching searchText: String) -> [Contact.Profile] {
-        let source = searchText.isEmpty ? contacts : contacts.filter {
-            $0.givenName.decrypt().localizedStandardContains(searchText)
-            || $0.familyName.decrypt().localizedStandardContains(searchText)
-            || $0.organizationName.decrypt().localizedStandardContains(searchText)
-        }
+    /// The status and card of each contact, keyed by identifier. The status opens the key owner hash and, with
+    /// no keys, the card field, which is read along with it so it is decrypted once.
+    func reads(of contacts: [Contact.Profile]) -> [String: (status: VerificationStatus, card: CardState?)] {
+        let ourHash = (try? Manager.Ambient.keyManager.retrieveIdentity())?.sha256
 
-        return source.sorted {
-            let lf = $0.familyName.decrypt(), rf = $1.familyName.decrypt()
-
-            if !lf.isEmpty || !rf.isEmpty { return lf < rf }
-
-            return $0.givenName.decrypt() < $1.givenName.decrypt()
-        }
+        return Dictionary(contacts.map { ($0.identifier, $0.statusAndCard(using: self.key, ourHash: ourHash)) }, uniquingKeysWith: { first, _ in first })
     }
 
-    static func sortedGroups(_ groups: [Group], matching searchText: String) -> [Group] {
-        let source = searchText.isEmpty ? groups : groups.filter {
-            ($0.readName() ?? "").localizedStandardContains(searchText)
-        }
-        return source.sorted { ($0.readName() ?? "") < ($1.readName() ?? "") }
-    }
+    /// The groups matching the search, by name, in name order. A group whose name will not open sorts and
+    /// matches as an empty one.
+    func groups(_ groups: [Group]) -> [Group] {
+        let named = groups.map { (group: $0, name: $0.readName(using: self.key) ?? "") }
 
-    /// Groups that can actually receive a message at `depth`.
-    ///
-    /// Membership is per-depth (Bug 73), so a group can be visible and still have nobody in
-    /// it at the current depth. `encryptGroupBundle` throws `groupHasNoMembers` for those —
-    /// filtering here means the picker never offers a recipient that cannot be encrypted for.
-    static func groupsWithMembers(_ groups: [Group], atDepth depth: Int) -> [Group] {
-        groups.filter { !$0.members(atDepth: depth).isEmpty }
+        return named
+            .filter { Self.matches(self.search, name: $0.name) }
+            .sorted { $0.name < $1.name }
+            .map(\.group)
     }
 }
