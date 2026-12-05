@@ -103,6 +103,44 @@ struct ContactPickerImportTests {
         #expect(try manager.fetchAllContacts().count == 1)
     }
 
+    // Skipping is not enough if it only skips the new row. What the app holds for a contact (its keys, its
+    // exchange state, the fields it sealed) is not in the system Contacts app and cannot be rebuilt from it, so a
+    // re-pick must leave the row alone, even when the system entry has since changed. Every sealed column is
+    // written with a fresh nonce, so byte-identical columns mean the row was not rewritten.
+    @Test("Re-picking a held contact leaves its row, keys and state exactly as they were", .ambientTestKeyManager)
+    func repickingAHeldContactDoesNotOverwriteIt() throws {
+        let manager = try makeContactManager()
+        let original = picked("Ada", familyName: "Lovelace")
+        try manager.importPicked([original])
+
+        let row = try #require(try manager.fetchAllContacts().first)
+        // What an exchange writes and an overwrite would lose.
+        row.contactPublicKeys = [Contact.Profile.Key(material: Data([1, 2, 3]), owner: Data([4, 5]), date: Data([6]))]
+        try manager.modelContext.save()
+
+        func snapshot(_ row: Contact.Profile) -> [Data?] {
+            [
+                Data(row.identifier.utf8), Data(row.givenName.utf8), Data(row.familyName.utf8),
+                row.prekeyRecordEncrypted, row.challengeStateEncrypted,
+                row.visibleThroughDepth, row.originDepth,
+                row.contactPublicKeys?.first?.material, row.contactPublicKeys?.first?.owner,
+            ]
+        }
+        let before = snapshot(row)
+        let rowID = row.persistentModelID
+
+        // The same contact, renamed in the system Contacts app since the first import, picked with a new one.
+        let renamed = try #require(original.mutableCopy() as? CNMutableContact)
+        renamed.givenName = "Augusta"
+        #expect(renamed.identifier == original.identifier, "the premise: same contact, edited")
+        try manager.importPicked([renamed, picked("Grace")])
+
+        let after = try #require(try manager.fetchAllContacts().first { $0.persistentModelID == rowID })
+        #expect(snapshot(after) == before, "the held contact's stored row must not be rewritten")
+        #expect(after.contactPublicKeys?.count == 1, "its keys must survive")
+        #expect(try manager.fetchAllContacts().count == 2, "only Grace is new")
+    }
+
     @Test("Of a mixed pick, only the contacts not already held are added", .ambientTestKeyManager)
     func mixedPickAddsOnlyTheNewOnes() throws {
         let manager = try makeContactManager()
