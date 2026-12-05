@@ -300,7 +300,7 @@ struct CardConversationTests {
             guard case .conversation(let agreementBlob, let signingBlob, let peerKey, _, let held, true, true) =
                     try bob.contact(pair.bobSide).cardState else { throw Forged.notImported }
             var record = try bob.cm.prekeyRecord(for: try bob.contact(pair.bobSide))
-            let prekey = try #require(PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: pair.bobSide))
+            let prekey = try #require(PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: pair.bobSide, canSealKEM: true))
             let slot = CardSlot(
                 keys: bob.keys, agreementBlob: agreementBlob, signingBlob: signingBlob,
                 ownAgreementKey: try bob.keys.agreementPublicKey(blob: agreementBlob), bootstrap: .bob(ct2: held.ourCiphertext)

@@ -67,7 +67,7 @@ struct PrekeyPointTests {
         var record = PrekeyRecord.empty
         record.inboundBatches = [PrekeyRecord.InboundBatch(id: nil, keys: [inbound(badKey()), inbound(badKey()), good, inbound(randomPoint())])]
 
-        let taken = try #require(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c"))
+        let taken = try #require(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c", canSealKEM: true))
 
         #expect(taken.id == good.id)
         #expect(record.inboundBatches.first?.keys.count == 1, "the two bad keys and the one taken are gone")
@@ -78,7 +78,7 @@ struct PrekeyPointTests {
         var record = PrekeyRecord.empty
         record.inboundBatches = [PrekeyRecord.InboundBatch(id: nil, keys: [inbound(badKey()), inbound(badKey())])]
 
-        #expect(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c") == nil)
+        #expect(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "c", canSealKEM: true) == nil)
         #expect(record.inboundBatches.isEmpty)
     }
 
@@ -86,10 +86,10 @@ struct PrekeyPointTests {
     func lastResortNonPointNotOffered() {
         var record = PrekeyRecord.empty
         record.inboundLastResort = inbound(badKey())
-        #expect(self.bookkeeper.lastResortPrekey(in: record, contactID: "c") == nil)
+        #expect(self.bookkeeper.lastResortPrekey(in: record, contactID: "c", canSealKEM: true) == nil)
 
         record.inboundLastResort = inbound(randomPoint())
-        #expect(self.bookkeeper.lastResortPrekey(in: record, contactID: "c") != nil)
+        #expect(self.bookkeeper.lastResortPrekey(in: record, contactID: "c", canSealKEM: true) != nil)
     }
 }
 

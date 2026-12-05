@@ -71,6 +71,22 @@ extension RoutingKey {
     public static func batchDigest(
         id: Data?, generatedAt: Date, prekeys: [OccultaBundle.WirePrekey], lastResort: OccultaBundle.WirePrekey?
     ) -> Data {
+        Self.digest(domain: Self.batchDomain, withKEM: false, id: id, generatedAt: generatedAt, prekeys: prekeys, lastResort: lastResort)
+    }
+
+    /// The second layout (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §4.1), for a batch whose keys carry ML-KEM halves: the
+    /// v1 layout under `"occulta-pairing-batch-v2"`, with each key's `kemPublicKey` after its public key behind a UInt16
+    /// big-endian length (0 for a key without one). Swapping or stripping a half changes the digest, so the words.
+    public static func batchDigestV2(
+        id: Data?, generatedAt: Date, prekeys: [OccultaBundle.WirePrekey], lastResort: OccultaBundle.WirePrekey?
+    ) -> Data {
+        Self.digest(domain: Self.batchDomainV2, withKEM: true, id: id, generatedAt: generatedAt, prekeys: prekeys, lastResort: lastResort)
+    }
+
+    private static func digest(
+        domain: Data, withKEM: Bool,
+        id: Data?, generatedAt: Date, prekeys: [OccultaBundle.WirePrekey], lastResort: OccultaBundle.WirePrekey?
+    ) -> Data {
         func put(_ value: UInt16, into out: inout Data) { out.append(contentsOf: [UInt8(value >> 8), UInt8(value & 0xFF)]) }
         func put(_ prekey: OccultaBundle.WirePrekey, into out: inout Data) {
             let identifier = Data(prekey.id.utf8)
@@ -78,9 +94,14 @@ extension RoutingKey {
             out.append(identifier)
             put(UInt16(truncatingIfNeeded: prekey.publicKey.count), into: &out)
             out.append(prekey.publicKey)
+            if withKEM {
+                let half = prekey.kemPublicKey ?? Data()
+                put(UInt16(truncatingIfNeeded: half.count), into: &out)
+                out.append(half)
+            }
         }
 
-        var out = Self.batchDomain
+        var out = domain
         if let id { out.append(0x01); put(UInt16(truncatingIfNeeded: id.count), into: &out); out.append(id) } else { out.append(0x00) }
         withUnsafeBytes(of: generatedAt.timeIntervalSinceReferenceDate.bitPattern.bigEndian) { out.append(contentsOf: $0) }
         put(UInt16(truncatingIfNeeded: prekeys.count), into: &out)
@@ -224,6 +245,7 @@ extension RoutingKey {
 
     static let transcriptDomain       = Data("occulta-pairing-transcript-v1".utf8)
     static let batchDomain            = Data("occulta-pairing-batch-v1".utf8)
+    static let batchDomainV2          = Data("occulta-pairing-batch-v2".utf8)
     static let pairingDomain          = Data("Occulta-v2-routing-key-2026".utf8)
     static let wordsDomain            = Data("Occulta-v2-pairwise-diceware-2026".utf8)
     static let committedPairingDomain = Data("Occulta-v2-routing-key-committed-2026".utf8)

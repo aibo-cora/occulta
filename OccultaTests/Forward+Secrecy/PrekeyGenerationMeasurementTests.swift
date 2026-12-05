@@ -19,6 +19,12 @@
 //    - deriving a public key from a blob, per key and per send of 16, which the pending batch does instead of
 //      storing them (attached separately as `prekey-publickey-measurement.txt`).
 //
+//  And, for the post-quantum forward secrecy design (`PQ_FORWARD_SECRECY.md` §6, `prekey-kem-measurement.txt`):
+//    - generating a batch's ML-KEM halves, seed wrap included, beside today's P-256 generation;
+//    - deriving a pending batch's public keys by unwrapping;
+//    - opening: one unwrap and one decapsulation;
+//    - one encapsulation, and one ciphertext filler.
+//
 //  D4 is decided at 15/5 without device numbers. An iPhone 11 run is needed only to revisit 50/15.
 //
 //  ⚠️  Never run this on a phone that holds real Occulta data. The suite is hosted in Occulta.app, so a
@@ -37,6 +43,7 @@ import Foundation
 import Security
 
 @testable import Occulta
+@testable import OccultaFormats
 
 private func secureEnclaveAvailable() -> Bool {
     (try? Manager.Key().createHybridLocalEncryptionKey()) != nil
@@ -162,6 +169,107 @@ private func secureEnclaveAvailable() -> Bool {
         report.append("one send, 16 stored public keys: \(Self.stats(copied))")
     }
 
+    /// The cost of the ML-KEM halves (`PQ_FORWARD_SECRECY.md` §3.5, §6), each row over a batch of 16 (15 one-time keys and
+    /// a last-resort key) and several runs. Every ML-KEM figure is software; the Enclave work is the P-256 half's key and
+    /// the one ECDH that wraps or unwraps a seed.
+    @available(iOS 26, *)
+    @Test("ML-KEM halves: generation, public keys, opening, encapsulation and filler, attached", .enabled(if: secureEnclaveAvailable()))
+    func measureKEMHalves() throws {
+        typealias PM = Manager.PrekeySecretsManager
+        var report = ["device: \(Self.deviceModel()), \(ProcessInfo.processInfo.operatingSystemVersionString)"]
+        defer { Attachment.record(report.joined(separator: "\n"), named: "prekey-kem-measurement.txt") }
+
+        let runs = 10, batch = 16
+        let newID = { withUnsafeBytes(of: UUID().uuid) { Data($0) } }
+        report.append("each row: \(runs) runs of \(batch) keys; median, then range (min–max)")
+
+        // ── 1. Generating a batch ────────────────────────────────────────
+        var p256Runs: [Duration] = [], halfRuns: [Duration] = [], softwareRuns: [Duration] = []
+        var blobs: [Data] = [], ids: [Data] = [], halves: [PM.KEMHalf] = []
+        for _ in 0..<runs {
+            p256Runs.append(try self.clock.measure { blobs = try self.pm.generateEnclaveKeys(count: batch) })
+            ids = (0..<batch).map { _ in newID() }
+            halfRuns.append(try self.clock.measure {
+                halves = try zip(blobs, ids).map { try PM.makeKEMHalf(forBlob: $0, prekeyID: $1) }
+            })
+            let software = (0..<batch).map { _ in P256.KeyAgreement.PrivateKey() }
+            softwareRuns.append(try self.clock.measure {
+                _ = try zip(software, ids).map { try PM.makeKEMHalf(for: $0, prekeyID: $1) }
+            })
+        }
+        report.append("1a. 16 Enclave P-256 keys (today's generation): \(Self.range(p256Runs))")
+        report.append("1b. 16 ML-KEM halves for those keys, seed wrap included (blob rebuilt, one Enclave ECDH each): \(Self.range(halfRuns))")
+        report.append("1c. the same 16 halves with software P-256 halves, so without the Enclave: \(Self.range(softwareRuns))")
+
+        // ── 2. Deriving a pending batch's public keys ────────────────────
+        var deriveRuns: [Duration] = []
+        for _ in 0..<runs {
+            deriveRuns.append(try self.clock.measure {
+                for index in 0..<batch {
+                    _ = try PM.kemPublicKey(sealedSeed: halves[index].sealedSeed, prekeyID: ids[index], blob: blobs[index])
+                }
+            })
+        }
+        report.append("2.  deriving 16 public keys, 16 unwraps (a send's cost): \(Self.range(deriveRuns))")
+
+        // ── 3. Opening: one unwrap and one decapsulation ─────────────────
+        let ciphertexts = try halves.map { try MLKEM1024.PublicKey(rawRepresentation: $0.publicKey).encapsulate().encapsulated }
+        var openRuns: [Duration] = []
+        for _ in 0..<runs {
+            for index in 0..<batch {
+                openRuns.append(try self.clock.measure {
+                    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blobs[index])
+                    _ = try PM.kemPrivateKey(sealedSeed: halves[index].sealedSeed, prekeyID: ids[index], prekey: key)
+                        .decapsulate(ciphertexts[index])
+                })
+            }
+        }
+        report.append("3.  opening one slot, blob rebuilt + unwrap + decapsulation: \(Self.range(openRuns))")
+
+        // ── 3b. Opening through the receive path's own derivation (stage 4) ─
+        // The whole key for one slot, as `deriveInboundKey` takes it: blob rebuilt, the slot's ECDH, and for a half the
+        // second ECDH, the decapsulation and the combiner. The classical figure is what a slot to a key without a half costs.
+        let secrets = QuantumKeyMaterial(
+            encapsulatedSecret: Data(repeating: 1, count: 32), decapsulatedSecret: Data(repeating: 2, count: 32),
+            ourCiphertext: Data(), peerCiphertext: Data()
+        )
+        let crypto = Manager.Crypto()
+        let ephemeral = P256.KeyAgreement.PrivateKey().publicKey.x963Representation
+        var classicalSlotRuns: [Duration] = [], kemSlotRuns: [Duration] = []
+        for _ in 0..<runs {
+            for index in 0..<batch {
+                classicalSlotRuns.append(try self.clock.measure {
+                    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blobs[index])
+                    _ = crypto.deriveCryptoKitSlotKey(
+                        agreement: key, kem: nil, ephemeralPublicKey: ephemeral, kemCiphertext: nil, quantumMaterial: secrets
+                    )
+                })
+                kemSlotRuns.append(try self.clock.measure {
+                    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blobs[index])
+                    _ = crypto.deriveCryptoKitSlotKey(
+                        agreement: key, kem: PrekeyKEMSeed(sealedSeed: halves[index].sealedSeed, prekeyID: ids[index]),
+                        ephemeralPublicKey: ephemeral, kemCiphertext: ciphertexts[index], quantumMaterial: secrets
+                    )
+                })
+            }
+        }
+        report.append("3b. a slot's key, key without a half (today's): \(Self.range(classicalSlotRuns))")
+        report.append("3c. a slot's key, key with a half (§3.1, receive path): \(Self.range(kemSlotRuns))")
+
+        // ── 4. Sending: one encapsulation, one filler ────────────────────
+        var encapsulateRuns: [Duration] = [], fillerRuns: [Duration] = []
+        for _ in 0..<runs {
+            for half in halves {
+                encapsulateRuns.append(try self.clock.measure {
+                    _ = try MLKEM1024.PublicKey(rawRepresentation: half.publicKey).encapsulate()
+                })
+                fillerRuns.append(self.clock.measure { _ = KEMCiphertextFiller.make() })
+            }
+        }
+        report.append("4a. one encapsulation, key parsed: \(Self.range(encapsulateRuns))")
+        report.append("4b. one ciphertext filler: \(Self.range(fillerRuns))")
+    }
+
     // MARK: - Helpers
 
     /// The access control `PrekeySecretsManager.generateBatch` gives its keys, so both paths are measured
@@ -223,6 +331,12 @@ private func secureEnclaveAvailable() -> Bool {
 
     private static func ms(_ duration: Duration) -> String {
         String(format: "%.2f ms", Self.milliseconds(duration))
+    }
+
+    /// Median and range, for the rows that report a whole run.
+    private static func range(_ durations: [Duration]) -> String {
+        let sorted = durations.map(Self.milliseconds).sorted()
+        return String(format: "median %.2f ms (%.2f–%.2f ms), n = %d", sorted[sorted.count / 2], sorted.first!, sorted.last!, sorted.count)
     }
 
     private static func stats(_ durations: [Duration]) -> String {
