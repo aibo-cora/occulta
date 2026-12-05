@@ -809,7 +809,6 @@
 				INFOPLIST_FILE = Occulta/Info.plist;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = NO;
-				INFOPLIST_KEY_NSContactsUsageDescription = "Allow access to import contacts for encryption.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Allow Face ID so we can use it to grant access to protected keys.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "We need to find nearby peers to exchange keys.";
 				INFOPLIST_KEY_NSNearbyInteractionUsageDescription = "We use Ultra Wideband to securely share keys when devices are brought together";
@@ -865,7 +864,6 @@
 				INFOPLIST_FILE = Occulta/Info.plist;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = NO;
-				INFOPLIST_KEY_NSContactsUsageDescription = "Allow access to import contacts for encryption.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Allow Face ID so we can use it to grant access to protected keys.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "We need to find nearby peers to exchange keys.";
 				INFOPLIST_KEY_NSNearbyInteractionUsageDescription = "We use Ultra Wideband to securely share keys when devices are brought together";

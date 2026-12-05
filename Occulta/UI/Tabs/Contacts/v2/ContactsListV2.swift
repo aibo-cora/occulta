@@ -161,10 +161,7 @@ struct ContactsV2: View {
                         if listing.visible.isEmpty {
                             Section {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    if #available(iOS 18.0, *) {
-                                        Text("Use the search field to import a contact from your device.")
-                                    }
-                                    Text("Tap **+** to create a new contact.")
+                                    Text("Tap **+** to create a new contact or to browse the contacts on your device.")
                                 }
                                 .font(.body)
                                 .padding(.vertical, 4)
@@ -197,16 +194,6 @@ struct ContactsV2: View {
                     .background(Color(.systemGroupedBackground))
                 }
                 .onChange(of: self.showGroups) { _, _ in self.searchText = "" }
-                
-                if #available(iOS 18.0, *), !self.showGroups {
-                    ContactAccessButton(queryString: self.searchText) { identifiers in
-                        self.fetchContacts(with: identifiers)
-                    }
-                    
-                    .contactAccessButtonCaption(.phone)
-                    .contactAccessButtonStyle(ContactAccessButton.Style(imageWidth: 30))
-                    .padding()
-                }
             }
             .searchable(text: self.$searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: self.showGroups ? "Find a group…" : "Find a contact…")
             .autocorrectionDisabled()
@@ -337,20 +324,6 @@ struct ContactsV2: View {
         } catch {
             #if DEBUG
             debugPrint("importPicked error: \(error.localizedDescription)")
-            #endif
-        }
-    }
-
-    private func fetchContacts(with identifiers: [String]) {
-        do {
-            let request = CNContactFetchRequest(keysToFetch: self.contactManager.keys)
-            request.predicate = CNContact.predicateForContacts(withIdentifiers: identifiers)
-            var batch = [CNContact]()
-            try CNContactStore().enumerateContacts(with: request) { contact, _ in batch.append(contact) }
-            try self.contactManager.createContacts(from: batch, currentDepth: self.security.currentDepth)
-        } catch {
-            #if DEBUG
-            debugPrint("fetchContacts error: \(error.localizedDescription)")
             #endif
         }
     }

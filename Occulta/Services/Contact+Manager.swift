@@ -251,9 +251,8 @@ class ContactManager {
 
     /// Imports contacts picked in `ContactPicker`, skipping any this depth already holds.
     ///
-    /// `ContactAccessButton` stopped offering a contact once it was granted, which kept the
-    /// same one from being imported twice. The picker lists everything, so the check is ours.
-    /// It looks only at contacts visible at `currentDepth`: a contact hidden at this depth
+    /// The picker lists every contact on the device, including ones already imported, so
+    /// keeping the same one from being imported twice is our check. It looks only at contacts visible at `currentDepth`: a contact hidden at this depth
     /// must not be what makes a pick vanish, or the pick would reveal it.
     func importPicked(_ cnContacts: [CNContact], currentDepth: Int = 0) throws {
         guard let key = try Manager.Ambient.keyManager.createHybridLocalEncryptionKey() else {
