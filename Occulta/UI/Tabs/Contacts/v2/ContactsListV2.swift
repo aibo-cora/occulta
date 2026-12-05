@@ -36,6 +36,7 @@ struct ContactsV2: View {
     /// The contact whose details open with the cursor in compose.
     @State private var focusComposeFor: String?
     @State private var importingCardFile = false
+    @State private var browsingContacts = false
     @State private var cardImportData: CardImportData?
     @State private var cardFileError = false
 
@@ -160,10 +161,7 @@ struct ContactsV2: View {
                         if listing.visible.isEmpty {
                             Section {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    if #available(iOS 18.0, *) {
-                                        Text("Use the search field to import a contact from your device.")
-                                    }
-                                    Text("Tap **+** to create a new contact.")
+                                    Text("Tap **+** to create a new contact or to browse the contacts on your device.")
                                 }
                                 .font(.body)
                                 .padding(.vertical, 4)
@@ -196,16 +194,6 @@ struct ContactsV2: View {
                     .background(Color(.systemGroupedBackground))
                 }
                 .onChange(of: self.showGroups) { _, _ in self.searchText = "" }
-                
-                if #available(iOS 18.0, *), !self.showGroups {
-                    ContactAccessButton(queryString: self.searchText) { identifiers in
-                        self.fetchContacts(with: identifiers)
-                    }
-                    
-                    .contactAccessButtonCaption(.phone)
-                    .contactAccessButtonStyle(ContactAccessButton.Style(imageWidth: 30))
-                    .padding()
-                }
             }
             .searchable(text: self.$searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: self.showGroups ? "Find a group…" : "Find a contact…")
             .autocorrectionDisabled()
@@ -226,6 +214,9 @@ struct ContactsV2: View {
                             Button { self.creatingNewContact = true } label: {
                                 Label("New contact", systemImage: "person.badge.plus")
                             }
+                            Button { self.browsingContacts = true } label: {
+                                Label("Browse contacts", systemImage: "person.crop.rectangle.stack")
+                            }
                             Button { self.importingCardFile = true } label: {
                                 Label("Import card", systemImage: "square.and.arrow.down")
                             }
@@ -243,6 +234,12 @@ struct ContactsV2: View {
             }
             .sheet(isPresented: self.$creatingNewGroup) {
                 Group.FormV3()
+            }
+            .sheet(isPresented: self.$browsingContacts) {
+                ContactPicker { contacts in
+                    self.browsingContacts = false
+                    self.importPicked(contacts)
+                }
             }
             .sheet(item: self.$cardImportData) { card in
                 CardImportSheet(data: card.data) { request in
@@ -320,16 +317,13 @@ struct ContactsV2: View {
         self.cardImportData = CardImportData(data: data)
     }
 
-    private func fetchContacts(with identifiers: [String]) {
+    private func importPicked(_ contacts: [CNContact]) {
+        guard !contacts.isEmpty else { return }
         do {
-            let request = CNContactFetchRequest(keysToFetch: self.contactManager.keys)
-            request.predicate = CNContact.predicateForContacts(withIdentifiers: identifiers)
-            var batch = [CNContact]()
-            try CNContactStore().enumerateContacts(with: request) { contact, _ in batch.append(contact) }
-            try self.contactManager.createContacts(from: batch, currentDepth: self.security.currentDepth)
+            try self.contactManager.importPicked(contacts, currentDepth: self.security.currentDepth)
         } catch {
             #if DEBUG
-            debugPrint("fetchContacts error: \(error.localizedDescription)")
+            debugPrint("importPicked error: \(error.localizedDescription)")
             #endif
         }
     }
