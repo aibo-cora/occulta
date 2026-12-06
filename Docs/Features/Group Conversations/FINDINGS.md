@@ -176,6 +176,76 @@ indistinguishable across depths, following the `Group` record's 32-slot pattern.
 
 ---
 
+## How other apps do it
+
+From general knowledge of their published designs, not re-checked against each app's current
+version. It's here to show which of the questions above the industry has settled and which Occulta
+has to answer without a server.
+
+### Encrypting one message for many people
+
+| Approach | Used by | How it works | Cost |
+|---|---|---|---|
+| Separate copy per member | Threema, iMessage (per device), early Signal | Each recipient gets their own copy, encrypted with one-to-one keys | Sending grows with group size. Joining and leaving are simple |
+| Sender keys | Signal, WhatsApp, Matrix (Megolm) | Each member sends everyone a personal chain key once, over one-to-one channels. After that, each message is encrypted once | Cheap per message. Removing anyone means every member must issue a new key |
+| Shared key tree (MLS, RFC 9420) | Wire, Webex, RCS | The group shares a key arranged as a tree. Adding or removing someone takes about log(n) updates | Built for large groups. Members must apply membership changes in the same order, which normally needs a server |
+
+Occulta's group bundle is a mix of the first approach: the message is encrypted once under a fresh
+key, and that key is wrapped separately for each member. Removing someone costs nothing because
+there is no long-lived group key to replace (T-06).
+
+### Who keeps the member list
+
+- **WhatsApp:** the server, in plaintext.
+- **Signal:** the server, encrypted. Members prove they belong with anonymous credentials, so the
+  server can't read the list.
+- **Threema:** only members' phones. The creator manages the group.
+- **Briar** (no server): only members' devices. Only the creator can invite.
+
+In every one of them, all members see the full list. None hides members from each other, because
+reply-all doesn't work otherwise. T-02 and T-03 are the normal cost of group chat, not something
+peculiar to Occulta. Occulta can only make the list smaller, not hide it.
+
+### Members who haven't met: Briar's relay
+
+Briar is the closest relative: no server, offline-first, contacts added in person. In its private
+groups, members who aren't each other's contacts still receive each other's posts, because members
+who know both pass them along. Posts are signed by their author, so a member passing them along can't
+change them. That is the relay option in T-01, and it shows the cost: relaying needs signatures, and
+signatures make every post provable to outsiders (T-04). Briar chose relaying. This document
+proposes full mesh, to keep messages deniable.
+
+### History for people who join later
+
+Signal, WhatsApp and MLS show none by default. Matrix lets each room choose, and when history is
+shared, members' devices hand old message keys to the newcomer. T-06's proposal, no history, matches
+the cautious default.
+
+### Forwarding
+
+No app prevents it. What exists:
+
+- **Making it awkward:** WhatsApp labels messages "Forwarded many times" and limits forwarding to a
+  few chats at once. This targets misinformation, not privacy.
+- **Making copies harder:** disappearing messages and screenshot blocking (Signal's Screen Security
+  on Android). Neither stops a photo of the screen taken with another device.
+- **Making a copy prove nothing:** Signal's one-to-one messages are authenticated with keys both ends
+  share, so they're deniable. Its group messages under sender keys are signed, but with a per-sender
+  group key handed out over those one-to-one channels, not with the sender's identity key. Briar's
+  author-signed posts are not deniable.
+
+Occulta's current slots are already in the deniable group (T-04). The thread design keeps them there.
+
+### What Occulta can't borrow
+
+Most of the industry relies on a server to put messages in one order and to hold group state: MLS
+needs membership changes applied in the same order everywhere, Signal keeps encrypted group state on
+its server, and Matrix's homeservers merge the event history. Occulta has none of that. Ordering has
+to come from per-sender counters (T-08), and agreement on the member list from the members
+themselves (T-06), which is why both stay open here when they're settled elsewhere.
+
+---
+
 ## Proposed shape, in one paragraph
 
 Full mesh only. Members are identified by per-thread blinded values. No history for members who join
