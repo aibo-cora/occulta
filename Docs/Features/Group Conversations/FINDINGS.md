@@ -68,14 +68,46 @@ Today a recipient learns only the slot count. A thread can't work that way: Bob'
 who else is in it, to send to them and to drop messages from people who aren't. So every member
 learns the membership, and in particular that the other members know each other.
 
-**Proposed to limit it:** identify members in the roster by a per-thread blinded value,
-`HMAC(threadKey, memberPublicKey)`. Bob's phone can match only members whose keys it already holds,
-so a member Bob hasn't met appears as a count, not as a stable identifier he could correlate
-elsewhere. Under full mesh (T-01) every member has met every other, so this matters mostly while a
-thread is forming and for T-03.
+**Proposed: the invite carries a blinded value per member, and each recipient matches it against
+their own contacts.** A recipient who matches a value holds that member's key. The rest are a count.
 
-What still leaks: each member learns that the other members know one another. **Open, needs a
-decision.**
+- **Which key: the identity key.** There is one per install (`decisions.md` 15b), and every contact
+  of a person holds the same copy, so Alice's value for Carol is one Bob can reproduce. Pair keys
+  can't be used: since Bug 196 each pairing has its own, so Carol's pair key with Alice is not her
+  pair key with Bob. This makes the identity key a cross-contact identifier for something new, which
+  is the property Bug 196 moved routing away from. If identity keys ever become per pairing, this
+  breaks. A contact known through an introduction card is known by the card's agreement key, not the
+  identity key (`seal(…senderIdentity:)`, Introduction Cards `SPEC.md` §3), so it won't match.
+- **How: keyed per group, never a plain hash.** `SHA-256(identityKey)` would be a fixed identifier
+  for that person: the same in every group, and testable by anyone holding the key, which includes
+  every one of the person's contacts and a coercer who has gathered keys from other phones. The
+  thread's invite carries a random `groupSecret` inside the encrypted payload, and each member
+  appears as `HMAC(groupSecret, identityKey)`. Values then differ between groups and can't be tested
+  by anyone without the secret. Nothing stops a member, or someone holding a member's unlocked phone,
+  from testing keys they already hold. That's what matching is.
+- **Where: inside the encryption only.** Never in the bundle's cleartext envelope, which is the
+  mistake Group Messaging F-18 made with the group ID.
+- **What the recipient's phone keeps:** the members it matched, as references to its own contacts,
+  and a count of the rest. It discards the values it didn't match, because a stored value stays
+  testable by anyone with the group secret and a key, including a forensic examiner with the local
+  DB key. The cost: if Bob meets Carol later, his phone can't match her until a roster update
+  carries the values again.
+- **Matching uses only contacts visible at the current depth.** With Carol hidden, a duress session
+  shows "Alice and 1 person you haven't met", which is what it would show if Bob had never met
+  Carol. Matching against every contact would show a hidden contact by name. How this fits with
+  T-07 (a thread with a hidden member is absent, not partial) is open.
+
+What still leaks: each member learns that the other members they've met are in the group together,
+and how many members they haven't met. The inviter learns nothing about whether Bob knows Carol
+unless Bob reports back, and a report such as "I can reach 2 of 3" would leak which ties exist.
+
+**What a member does when they can't match everyone** is open, needs a decision: read only, post to
+only the members they can reach (which splits the conversation), or decline. Under full mesh (T-01)
+only a member who matches everyone can take part fully. One who doesn't can't learn who the others
+are without names in the roster, which would reveal people to someone who hasn't met them. Telling
+them is left to the inviter, outside the app.
+
+The whole of T-02 is **open, needs a decision.**
 
 ### T-03 · One seized or coerced phone reveals the whole roster
 
@@ -276,7 +308,9 @@ easy as copying text.
 |---|---|---|
 | T-01 | Relay or full mesh | Full mesh |
 | T-01 | How a phone learns the mesh is complete without leaking who knows whom | — |
-| T-02 | Roster disclosure to members | Blinded IDs; the remaining leak is undecided |
+| T-02 | Roster disclosure to members | `HMAC(groupSecret, identityKey)` per member, matched against visible contacts; keep matches only |
+| T-02 | What a member does when they can't match everyone | — |
+| T-02 | Leaning on the identity key as a cross-contact identifier | — |
 | T-03 | One member's phone exposes the whole roster | — |
 | T-05 | Roster integrity without a signed manifest | Pairwise MACs; don't build §1 as written |
 | T-06 | Who may add or remove members | — |
