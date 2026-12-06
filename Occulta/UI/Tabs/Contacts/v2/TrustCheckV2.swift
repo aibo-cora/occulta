@@ -199,7 +199,7 @@ struct TrustCheckSheetV2: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 
     private func route(for scenario: TrustScenario) -> TrustCheckRoute {
