@@ -119,14 +119,7 @@ struct TrustCheckSheetV2: View {
 
     @Query(Contact.Profile.descriptor) private var contacts: [Contact.Profile]
 
-    /// What the sheet offers: with a contact, the scenarios about one that list a contact in `status`.
-    private func scenarios(status: VerificationStatus?) -> [TrustScenario] {
-        if let status {
-            return TrustScenario.allCases.filter { $0.needsContact && $0.lists(status: status) }
-        }
-
-        return TrustScenario.allCases.filter(\.isOffered)
-    }
+    private static let rowInsets = EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 12)
 
     private var isSensitive: Bool {
         guard let profile = self.profile else { return false }
@@ -150,33 +143,45 @@ struct TrustCheckSheetV2: View {
         let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
         let names = self.profile.map { TrustCheckNames.names(of: $0, key: key) }
         let name = names.map { TrustCheckNames.firstName(given: $0.given) }
-        let scenarios = self.scenarios(status: self.profile.map { TrustCheckNames.status(of: $0, key: key) })
+        let scenarios = TrustScenario.offered(forContactIn: self.profile.map { TrustCheckNames.status(of: $0, key: key) })
 
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+            List {
+                Section {
                     self.header(names: names)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
 
-                    VStack(spacing: 10) {
-                        ForEach(scenarios, id: \.self) { scenario in
+                ForEach(TrustSection.groups(of: scenarios), id: \.section) { group in
+                    Section {
+                        ForEach(group.scenarios, id: \.self) { scenario in
                             NavigationLink(value: self.route(for: scenario)) {
-                                self.scenarioCard(
+                                self.row(
                                     icon: scenario.icon,
                                     tint: scenario.tint,
                                     title: scenario.title(name: name),
                                     subtitle: scenario.subtitle
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .listRowInsets(Self.rowInsets)
                         }
-
-                        if let profile = self.profile, let name {
-                            self.hideCard(for: profile, name: name)
-                        }
+                    } header: {
+                        self.sectionHeader(group.section.header)
                     }
                 }
-                .padding(16)
+
+                if let profile = self.profile, let name {
+                    Section {
+                        self.hideRow(for: profile, name: name)
+                            .listRowInsets(Self.rowInsets)
+                    } header: {
+                        self.sectionHeader(TrustSection.settingHeader)
+                    }
+                }
             }
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Trust Check")
             .navigationBarTitleDisplayMode(.inline)
@@ -194,7 +199,7 @@ struct TrustCheckSheetV2: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 
     private func route(for scenario: TrustScenario) -> TrustCheckRoute {
@@ -222,27 +227,33 @@ struct TrustCheckSheetV2: View {
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Text("What happened?")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                 Text("Pick what's going on — you'll land on the right action")
-                    .font(.system(size: 14))
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
         }
     }
 
-    private func hideCard(for profile: Contact.Profile, name: String) -> some View {
+    private func sectionHeader(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .textCase(nil)
+    }
+
+    private func hideRow(for profile: Contact.Profile, name: String) -> some View {
         NavigationLink {
             HideDestinationV2(profile: profile)
         } label: {
             if self.isSensitive {
-                self.scenarioCard(
+                self.row(
                     icon: "eye",
                     tint: Color.occultaVerified,
                     title: "Mark \(name) safe again",
                     subtitle: "Remove Secure Mode protection"
                 )
             } else {
-                self.scenarioCard(
+                self.row(
                     icon: "eye.slash",
                     tint: Color.occultaVerified,
                     title: "Hide \(name) if my phone is forced open",
@@ -252,37 +263,27 @@ struct TrustCheckSheetV2: View {
         }
     }
 
-    private func scenarioCard(icon: String, tint: Color, title: String, subtitle: String) -> some View {
-        HStack(spacing: 14) {
+    private func row(icon: String, tint: Color, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(tint)
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 38, height: 38)
+            .frame(width: 28, height: 28)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.tertiary)
         }
-        .padding(15)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(0.10), radius: 10, y: 5)
     }
 }
 

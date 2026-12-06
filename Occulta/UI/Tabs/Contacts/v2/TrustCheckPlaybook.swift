@@ -35,16 +35,35 @@ enum TrustScenario: CaseIterable, Hashable {
         self != .signedText || FeatureFlags.isEnabled(.signature)
     }
 
+    /// What the sheet offers: with a contact (`status` is theirs), the scenarios about one that list a contact in
+    /// that status; with none, every scenario this build offers.
+    static func offered(forContactIn status: VerificationStatus?) -> [TrustScenario] {
+        if let status {
+            return self.allCases.filter { $0.needsContact && $0.lists(status: status) }
+        }
+
+        return self.allCases.filter(\.isOffered)
+    }
+
     /// Whether a contact in `status` is in this scenario's picker. Only Not verified narrows the list; the others
     /// list everyone and mark who they can't act on, because hiding a contact hides the advice they need most.
     func lists(status: VerificationStatus) -> Bool {
         self != .notVerified || status == .unverified
     }
 
+    /// The section the scenario is listed under. Fixed data: it reads nothing about the contact, the build or the depth.
+    var section: TrustSection {
+        switch self {
+        case .lostPhone, .suspiciousMessage, .newPhone: .actNow
+        case .notVerified, .strangerCard:               .notSure
+        case .fileWontOpen, .signedText, .other:        .otherProblems
+        }
+    }
+
     /// `name` is the contact's name when the scenario is shown for one contact (contact detail, the remedy screen).
     func title(name: String? = nil) -> String {
         switch (self, name) {
-        case (.suspiciousMessage, nil):       "Someone I know sent a suspicious call or message"
+        case (.suspiciousMessage, nil):       "I got a suspicious call or message from someone I know"
         case (.suspiciousMessage, let name?): "I got a suspicious call or message from \(name)"
         case (.lostPhone, nil):               "A contact's phone was lost or stolen"
         case (.lostPhone, let name?):         "\(name)'s phone was lost or stolen"
@@ -86,6 +105,49 @@ enum TrustScenario: CaseIterable, Hashable {
     /// What the picker says when no contact is listed. Read from visible contacts only.
     var emptyListText: String {
         self == .notVerified ? "No Not verified contacts" : "No contacts"
+    }
+}
+
+// MARK: - Sections
+
+/// The scenario list's groups, most urgent first. Plain data, so the grouping is unit-testable and the sheet only
+/// draws it. Severity is the order and the header text, never colour alone.
+enum TrustSection: CaseIterable, Hashable {
+    case actNow, notSure, otherProblems
+
+    var header: String {
+        switch self {
+        case .actNow:        "Act now"
+        case .notSure:       "Not sure about someone"
+        case .otherProblems: "Other problems"
+        }
+    }
+
+    /// The header of the section holding the Hide / Mark safe row on contact detail. It is a setting, not something
+    /// that happened, so it is no `TrustSection` and holds no scenario.
+    static let settingHeader = "Setting"
+
+    /// The section's scenarios, in the order they are listed.
+    var scenarios: [TrustScenario] {
+        switch self {
+        case .actNow:        [.lostPhone, .suspiciousMessage, .newPhone]
+        case .notSure:       [.notVerified, .strangerCard]
+        case .otherProblems: [.fileWontOpen, .signedText, .other]
+        }
+    }
+
+    struct Group: Equatable {
+        let section: TrustSection
+        let scenarios: [TrustScenario]
+    }
+
+    /// `available` laid out by section and row order. A section with none of them is left out.
+    static func groups(of available: [TrustScenario]) -> [Group] {
+        Self.allCases.compactMap { section in
+            let scenarios = section.scenarios.filter { available.contains($0) }
+
+            return scenarios.isEmpty ? nil : Group(section: section, scenarios: scenarios)
+        }
     }
 }
 
@@ -168,7 +230,7 @@ enum TrustRemedy: Equatable {
                     "If there's no answer, meet \(name), then revoke and exchange keys in person. Before you revoke, open any files they sent that you haven't opened: afterwards they won't open. Once you've exchanged keys, send again anything you sent before, since it won't open on their new phone.",
                 ], footnote: nil)
             default:
-                return Content(heading: heading, steps: ["Send \(name) a Challenge, through a different channel than the suspicious message."], footnote: nil)
+                return Content(heading: heading, steps: ["Send \(name) a Challenge, through a different channel than the one they used."], footnote: nil)
             }
 
         case .revoke:
