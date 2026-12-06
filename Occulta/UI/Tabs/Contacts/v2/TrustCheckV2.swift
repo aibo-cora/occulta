@@ -133,8 +133,9 @@ struct TrustCheckSheetV2: View {
 
         if let profile = self.profile, profile.identifier == identifier { return profile }
 
-        return ContactListFilter.visibleContacts(self.contacts, atDepth: self.security.currentDepth)
-            .first { $0.identifier == identifier }
+        return ContactListFilter(depth: self.security.currentDepth)?
+            .listing(self.contacts).visible
+            .first { $0.contact.identifier == identifier }?.contact
     }
 
     var body: some View {

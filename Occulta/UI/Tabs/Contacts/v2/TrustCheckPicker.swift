@@ -53,7 +53,7 @@ enum TrustCheckPicker {
         guard let key else { return .empty }
 
         // Visibility, names, search and sort are the shared filter's, in its one-pass form.
-        let listing = ContactListFilter.listing(contacts, atDepth: depth, matching: searchText, usingKey: key)
+        let listing = ContactListFilter(depth: depth, search: searchText, key: key).listing(contacts)
 
         // The status opens the key owner hash and, with no keys, the card field: once per contact.
         let ourHash = (try? Manager.Ambient.keyManager.retrieveIdentity())?.sha256

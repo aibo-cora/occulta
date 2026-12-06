@@ -103,6 +103,12 @@ final class Group {
         return String(data: decrypted, encoding: .utf8)
     }
 
+    /// Same as `readName()`, under a local DB key the caller already derived, for a list of many groups.
+    func readName(using key: SymmetricKey) -> String? {
+        guard let decrypted = self.encryptedName?.decrypt(using: key) else { return nil }
+        return String(data: decrypted, encoding: .utf8)
+    }
+
     func writeName(_ name: String) throws {
         guard let encrypted = try Data(name.utf8).encrypt() else {
             throw GroupError.encryptionFailed
@@ -114,6 +120,14 @@ final class Group {
 
     func readID() -> UUID? {
         guard let decrypted = self.encryptedID?.decrypt(),
+              let str       = String(data: decrypted, encoding: .utf8)
+        else { return nil }
+        return UUID(uuidString: str)
+    }
+
+    /// Same as `readID()`, under a local DB key the caller already derived, for a list of many groups.
+    func readID(using key: SymmetricKey) -> UUID? {
+        guard let decrypted = self.encryptedID?.decrypt(using: key),
               let str       = String(data: decrypted, encoding: .utf8)
         else { return nil }
         return UUID(uuidString: str)

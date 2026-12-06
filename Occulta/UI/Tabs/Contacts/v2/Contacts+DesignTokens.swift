@@ -117,11 +117,16 @@ extension Contact.Profile {
     }
 
     var fingerprintPreview: String? {
-        guard
-            let material  = self.displayedKey?.material,
-            let decrypted = material.decrypt()
-        else { return nil }
-        let hex    = decrypted.sha256.map { String(format: "%02X", $0) }
+        self.displayedKey?.material?.decrypt().map(Self.fingerprintPreview(of:))
+    }
+
+    /// Same as `fingerprintPreview`, under a local DB key the caller already derived, for a list of many contacts.
+    func fingerprintPreview(using key: SymmetricKey) -> String? {
+        self.displayedKey?.material?.decrypt(using: key).map(Self.fingerprintPreview(of:))
+    }
+
+    private static func fingerprintPreview(of material: Data) -> String {
+        let hex    = material.sha256.map { String(format: "%02X", $0) }
         let first  = hex.prefix(8).joined(separator: " ")
         let second = hex.dropFirst(8).prefix(8).joined(separator: " ")
         return "\(first) · \(second)…"
