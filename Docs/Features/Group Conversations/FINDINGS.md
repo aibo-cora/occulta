@@ -179,7 +179,7 @@ indistinguishable across depths, following the `Group` record's 32-slot pattern.
 ## How other apps do it
 
 From general knowledge of their published designs, not re-checked against each app's current
-version. It's here to show which of the questions above the industry has settled and which Occulta
+version, except Briar, which was checked against its spec (below). It's here to show which of the questions above the industry has settled and which Occulta
 has to answer without a server.
 
 ### Encrypting one message for many people
@@ -208,12 +208,25 @@ peculiar to Occulta. Occulta can only make the list smaller, not hide it.
 
 ### Members who haven't met: Briar's relay
 
-Briar is the closest relative: no server, offline-first, contacts added in person. In its private
-groups, members who aren't each other's contacts still receive each other's posts, because members
-who know both pass them along. Posts are signed by their author, so a member passing them along can't
-change them. That is the relay option in T-01, and it shows the cost: relaying needs signatures, and
-signatures make every post provable to outsiders (T-04). Briar chose relaying. This document
-proposes full mesh, to keep messages deniable.
+Briar is the closest relative: no server, offline-first, contacts added in person. Checked against
+the Briar protocol spec (`briar-spec`, commit `623b8b2`, February 2025: `clients/Private-Group-Client.md`
+and `clients/Private-Group-Sharing-Client.md`):
+
+- **Only the creator invites**, so every member is a contact of the creator. Any member can post.
+- **Posts and join messages are signed with the author's identity key.** The post signature covers
+  the group ID, timestamp, author, parent post, the author's previous message and the text. The spec
+  says outright that joins and posts are "not repudiable", and so is the creator's signature on each
+  invitation.
+- **Posts are relayed.** The group's sharing policy is "all messages are shared": every device keeps
+  every message in the group and syncs it to each contact it shares the group with. The creator
+  shares the group with everyone they invited, so the creator's device passes each member's posts to
+  the others. Two members who are also contacts can share the group directly, as "peers".
+- **Ordering** comes from each post naming its author's previous message, a hash chain per author,
+  much like T-08's per-sender counter.
+
+That is the relay option in T-01, and it shows the cost: Briar's signatures exist so that a member
+who relays a post can't change it, and the same signatures make every post provable to anyone.
+Briar chose relaying. This document proposes full mesh, to keep messages deniable.
 
 ### History for people who join later
 
