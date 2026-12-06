@@ -181,8 +181,16 @@ extension KeyReseal {
             self.committedBatches += 1
         }
 
+        /// The upgrade took up the pending record an earlier launch stored (the upgrade, Stage 6): that launch may have
+        /// saved batches under it before it was stopped, so rows may be in the new form whatever this launch moved.
+        private(set) var reusedPendingRecord = false
+
         func fileMoved() {
             self.movedFiles += 1
+        }
+
+        func pendingRecordReused() {
+            self.reusedPendingRecord = true
         }
 
         /// Whether any value was moved to the new form.

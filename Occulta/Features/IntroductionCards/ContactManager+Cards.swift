@@ -332,7 +332,9 @@ extension ContactManager {
             // A pending batch is the old import's: nothing has been delivered from it, so nothing is lost.
             var record = try self.prekeyRecord(for: target)
             record.ownBatches.removeAll(where: \.isPending)
-            try self.installFreshBatch(into: &record)
+            // Carol's introduction batch carries halves whenever this phone has ML-KEM, whatever her exchange secrets (§7.3):
+            // Bob always holds both before he seals to her.
+            try self.installFreshBatch(into: &record, withHalves: PostQuantumProviderFactory.create() != nil)
             try self.store(record, for: target)
             try self.store(
                 .imported(
@@ -483,9 +485,11 @@ extension ContactManager {
             peerAgreementKey = peerKey
             // Carol's pending batch rides this message; Bob's one-time key is taken off the record in memory, and
             // stored only once the bundle has been built.
-            prekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier)
+            // A key with an ML-KEM half needs the conversation's material, which Bob holds here (§3.3).
+            let canSealKEM = Self.canSealKEM(quantumMaterial: held)
+            prekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier, canSealKEM: canSealKEM)
             if prekey == nil {
-                prekey = PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier)
+                prekey = PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier, canSealKEM: canSealKEM)
                 prekeyIsLastResort = prekey != nil
             }
 

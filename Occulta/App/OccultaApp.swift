@@ -984,6 +984,7 @@ struct RootView: View {
         // The launch pass again, which does nothing once it has succeeded. A launch while the local DB key was
         // unavailable, such as in the background before the first unlock, leaves rows it has yet to convert.
         try? DatabaseMigration.migratePrekeyRecords(modelContext: self.contactManager.modelContext)
+        try? DatabaseMigration.migratePrekeyRecordCapacity(modelContext: self.contactManager.modelContext)
         try? DatabaseMigration.migrateCardFields(modelContext: self.contactManager.modelContext)
         try? DatabaseMigration.migrateChallengeFields(modelContext: self.contactManager.modelContext)
         try? DatabaseMigration.migratePairingFields(modelContext: self.contactManager.modelContext)

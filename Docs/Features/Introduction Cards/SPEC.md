@@ -130,7 +130,9 @@ BootstrapLayer (binary) {
 - Their `prekeyID` is a **random** version-4 UUID. It names no key, and it fills a field that every forward-secret slot carries and readers expect: `deriveInboundKey` requires one.
 - Nothing in the slot matches anything on the card.
 
-**Bob's slots** go to a key in Carol's batch, as usual, or long-term between the card agreement keys if he has used her batch up.
+**Bob's slots** go to a key in Carol's batch, as usual, or long-term between the card agreement keys if he has used her batch up. *2026-12-03:* under the proposed post-quantum forward secrecy, Carol's
+introduction batch carries ML-KEM halves, and Bob's slots to it use that design's key in place of `K_inner` below
+(`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §7.3, D-PQ11).
 
 **A routing key per pairing (`Secure Mode/bugs.md` Bug 196, 2.0.1).** Not built for cards, and deliberately: a card conversation
 uses the two card agreement keys, new for every card, in place of the identity keys, so the identity-key link between two

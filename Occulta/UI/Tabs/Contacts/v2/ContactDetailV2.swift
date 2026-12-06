@@ -475,6 +475,7 @@ private struct ComposeHeroV2: View {
     @State private var showMediaPicker = false
     @State private var showFilePicker  = false
     @State private var secrecy: NextSendSecrecy?
+    @State private var quantumResistant = false
     @State private var cardIsStandard = false
     @State private var cardCanSend    = true
 
@@ -616,7 +617,10 @@ private struct ComposeHeroV2: View {
 
             // Its own line, below the size and the Encrypt button, with its description (D2).
             if let secrecy = self.secrecy {
-                SecrecyIndicator(secrecy: secrecy, name: self.firstName, standard: self.cardIsStandard, isNotVerified: self.isNotVerified)
+                SecrecyIndicator(
+                    secrecy: secrecy, name: self.firstName, standard: self.cardIsStandard, isNotVerified: self.isNotVerified,
+                    quantumResistant: self.quantumResistant
+                )
                     .padding(.top, 10)
             }
 
@@ -641,8 +645,8 @@ private struct ComposeHeroV2: View {
         ) { result in
             self.vm.handleFile(result)
         }
-        // Decrypts the 16 KB prekey record, so only when what it reads changes, not on every keystroke.
-        .onChange(of: [self.contacts.first?.prekeyRecordEncrypted, self.contacts.first?.maxBundleVersion, self.contacts.first?.introductionCardEncrypted], initial: true) {
+        // Decrypts the 80 KiB prekey record, so only when what it reads changes, not on every keystroke.
+        .onChange(of: self.contacts.first?.nextSendInputs, initial: true) {
             self.refreshSecrecy()
         }
         // Carol's deadline passes while the screen is open: refresh then, so Encrypt turns off with the notice.
@@ -658,8 +662,10 @@ private struct ComposeHeroV2: View {
     /// reads Standard Encryption: its long-term state would claim keys it doesn't have.
     private func refreshSecrecy() {
         guard let contact = self.contacts.first else { return }
-        let secrecy = self.contactManager.nextSendSecrecy(for: contact.identifier)
+        let next = self.contactManager.nextSend(for: contact.identifier)
+        let secrecy = next.secrecy
         self.secrecy = secrecy
+        self.quantumResistant = next.quantumResistant
 
         guard self.card.isCardContact else {
             self.cardIsStandard = false

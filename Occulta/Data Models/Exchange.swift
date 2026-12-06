@@ -40,6 +40,11 @@ struct Exchange: Codable {
     /// nothing else. Sent only to a peer that sent a commitment, so an older build never receives one (its decoder would
     /// read it as a discovery message with an empty token and drop it).
     let revealedNonce: Data?
+    /// Set to `true` in the discovery message by a phone that has ML-KEM, and in no other message: it says this phone can
+    /// issue ML-KEM halves with its prekeys and use them (`PQ_FORWARD_SECRECY.md` §4.1). Both phones' discovery messages are
+    /// in the transcript, so removing or adding it changes the words. Encoded only when `true`: a phone without ML-KEM sends
+    /// a discovery message byte for byte as before, and an older build's decoder ignores the key.
+    let kemPrekeys: Bool?
 
     init(
         id: String,
@@ -52,7 +57,8 @@ struct Exchange: Codable {
         cardProof: Data? = nil,
         pairing: PairingField? = nil,
         nonceCommitment: Data? = nil,
-        revealedNonce: Data? = nil
+        revealedNonce: Data? = nil,
+        kemPrekeys: Bool? = nil
     ) {
         self.id = id
         self.token = token
@@ -65,6 +71,7 @@ struct Exchange: Codable {
         self.pairing = pairing
         self.nonceCommitment = nonceCommitment
         self.revealedNonce = revealedNonce
+        self.kemPrekeys = kemPrekeys
     }
 
     /// The `pairing` field of an identity message.

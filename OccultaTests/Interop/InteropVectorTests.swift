@@ -230,6 +230,9 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
     // routingKeyDerive, pairingWordsKey, pairwiseLongTermKey, pairingTranscript, pairingBatchDigest
     let pairing: PairingInput?
 
+    // pqSessionKey, pqSeedWrapKey, pqSeedWrapSealed (PQ forward secrecy, stage 1)
+    let pq: PQInput?
+
     /// A secret per pairing (`bugs.md` Bug 196). Every field is hex; each kind reads its own subset.
     struct PairingInput: Decodable, Sendable {
         let secret: String?
@@ -257,6 +260,9 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
         let batchPrekeyKeys: [String]?
         let batchLastResortId: String?
         let batchLastResortKey: String?
+        /// pairingBatchDigestV2: one byte repeated to 1,568 per key, "" for a key without a half.
+        let batchPrekeyKemFills: [String]?
+        let batchLastResortKemFill: String?
         // routingKeyDerive, pairingWordsKey, pairwiseLongTermKey, pairingTranscript (stage 2)
         let pairwiseECDH: String?
         let identityECDH: String?
@@ -276,6 +282,22 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
         let slotProof: String?
         // exchangeTranscript (Bug 198)
         let exchangeMessages: [ExchangeMessageInput]?
+    }
+
+    /// PQ forward secrecy, stage 1. Hex; each kind reads its own subset. A P-256 point is given as the scalar it is the
+    /// public key of. `kemCiphertextFill` is one byte repeated to 1,568.
+    struct PQInput: Decodable, Sendable {
+        let ecdhOutput: String?
+        let kemSharedSecret: String?
+        let secret1: String?
+        let secret2: String?
+        let ephemeralScalar: String?
+        let prekeyScalar: String?
+        let kemCiphertextFill: String?
+        let prekeyID: String?
+        let pointScalar: String?
+        let seed: String?
+        let nonce: String?
     }
 
     struct ExchangeMessageInput: Decodable, Sendable {
@@ -372,6 +394,8 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
         let wrappedPayload: String
         /// Absent from the vectors recorded before a routing key per pairing (`bugs.md` Bug 196), which must keep their bytes.
         let routingTag: String?
+        /// One byte repeated to 1,568. Absent from the vectors recorded before PQ forward secrecy, which must keep their bytes.
+        let kemCiphertextFill: String?
     }
 
     struct Batch: Decodable, Sendable {
@@ -386,6 +410,8 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
     struct WirePrekeyInput: Decodable, Sendable {
         let id: String
         let publicKey: String
+        /// One byte repeated to 1,568. Absent from the vectors recorded before PQ forward secrecy, which must keep their bytes.
+        let kemFill: String?
     }
 
     struct FileInput: Decodable, Sendable {
@@ -544,7 +570,8 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
                                 prekeyID:           $0.prekeyID
                             ),
                             wrappedPayload: try Self.bytes($0.wrappedPayload),
-                            routingTag: try $0.routingTag.map(Self.bytes)
+                            routingTag: try $0.routingTag.map(Self.bytes),
+                            kemCiphertext: try $0.kemCiphertextFill.map(Self.kemBytes)
                         )
                     }
                 )
@@ -665,6 +692,56 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
                 id: try input.batchId.map(Self.bytes), generatedAt: Date(timeIntervalSinceReferenceDate: try #require(input.batchGeneratedAt)),
                 prekeys: prekeys, lastResort: lastResort
             )
+
+        case "pairingBatchDigestV2":
+            let input = try #require(self.pairing)
+            let keys = try #require(input.batchPrekeyKeys), ids = try #require(input.batchPrekeyIds)
+            let fills = try #require(input.batchPrekeyKemFills)
+            func half(_ fill: String?) throws -> Data? { try fill.flatMap { $0.isEmpty ? nil : try Self.kemBytes($0) } }
+            let prekeys = try (0..<keys.count).map {
+                OccultaBundle.WirePrekey(id: ids[$0], publicKey: try Self.bytes(keys[$0]), kemPublicKey: try half(fills[$0]))
+            }
+            let lastResort = try input.batchLastResortId.map {
+                OccultaBundle.WirePrekey(
+                    id: $0, publicKey: try Self.bytes(input.batchLastResortKey), kemPublicKey: try half(input.batchLastResortKemFill))
+            }
+            return RoutingKey.batchDigestV2(
+                id: try input.batchId.map(Self.bytes), generatedAt: Date(timeIntervalSinceReferenceDate: try #require(input.batchGeneratedAt)),
+                prekeys: prekeys, lastResort: lastResort
+            )
+
+        case "pqSessionKey":
+            let input = try #require(self.pq)
+            let ciphertext = try Self.kemBytes(try #require(input.kemCiphertextFill))
+            let ephemeral = try Self.publicMaterial(input.ephemeralScalar), prekey = try Self.publicMaterial(input.prekeyScalar)
+            let one = try Self.bytes(input.secret1), two = try Self.bytes(input.secret2)
+            let key = try #require(PQForwardSecrecy.sessionKey(
+                ecdhOutput: try Self.bytes(input.ecdhOutput), kemSharedSecret: try Self.bytes(input.kemSharedSecret),
+                staticSecrets: (one, two), ephemeralPublicKey: ephemeral, prekeyPublicKey: prekey, kemCiphertext: ciphertext))
+            let otherSide = try #require(PQForwardSecrecy.sessionKey(
+                ecdhOutput: try Self.bytes(input.ecdhOutput), kemSharedSecret: try Self.bytes(input.kemSharedSecret),
+                staticSecrets: (two, one), ephemeralPublicKey: prekey, prekeyPublicKey: ephemeral, kemCiphertext: ciphertext))
+            #expect(key.withUnsafeBytes { Data($0) } == otherSide.withUnsafeBytes { Data($0) }, "\(self.name): the two sides disagree")
+            return key.withUnsafeBytes { Data($0) }
+
+        case "pqSeedWrapKey":
+            let input = try #require(self.pq)
+            return try #require(PQForwardSecrecy.SeedWrap.wrapKey(
+                ecdhOutput: try Self.bytes(input.ecdhOutput), prekeyPublicKey: try Self.publicMaterial(input.prekeyScalar),
+                prekeyID: try Self.bytes(input.prekeyID))).withUnsafeBytes { Data($0) }
+
+        case "pqSeedWrapSealed":
+            // A fixed nonce, as the `gcm` kind has. Production `open` must open the recorded bytes.
+            let input = try #require(self.pq)
+            let ecdh = try Self.bytes(input.ecdhOutput), prekey = try Self.publicMaterial(input.prekeyScalar)
+            let id = try Self.bytes(input.prekeyID), seed = try Self.bytes(input.seed)
+            let stored = try PQForwardSecrecy.SeedWrap.seal(
+                seed: seed, ecdhOutput: ecdh, ephemeralPoint: try Self.publicMaterial(input.pointScalar),
+                prekeyPublicKey: prekey, prekeyID: id, nonce: try AES.GCM.Nonce(data: try Self.bytes(input.nonce)))
+            #expect(stored.count == PQForwardSecrecy.SeedWrap.storedSize, "\(self.name): a stored wrap is 157 bytes")
+            #expect(try PQForwardSecrecy.SeedWrap.open(stored: stored, ecdhOutput: ecdh, prekeyPublicKey: prekey, prekeyID: id) == seed,
+                    "\(self.name): production open rejected the sealed bytes")
+            return stored
 
         case "pairingTranscript":
             let input = try #require(self.pairing)
@@ -932,6 +1009,11 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
         try #require(Data(hex: hex ?? ""))
     }
 
+    /// One byte, repeated to 1,568: an ML-KEM-1024 key or ciphertext's length.
+    private static func kemBytes(_ fill: String) throws -> Data {
+        Data(repeating: try Self.bytes(fill)[0], count: 1_568)
+    }
+
     private static func uuid(_ string: String?) throws -> UUID {
         try #require(UUID(uuidString: string ?? ""))
     }
@@ -1025,11 +1107,11 @@ struct Vector: Decodable, Sendable, CustomTestStringConvertible {
         OccultaBundle.SealedPayload.PrekeySyncBatch(
             generatedAt: Date(timeIntervalSinceReferenceDate: input.generatedAt),
             prekeys: try input.prekeys.map {
-                OccultaBundle.WirePrekey(id: $0.id, publicKey: try Self.bytes($0.publicKey))
+                OccultaBundle.WirePrekey(id: $0.id, publicKey: try Self.bytes($0.publicKey), kemPublicKey: try $0.kemFill.map(Self.kemBytes))
             },
             id: try input.id.map(Self.bytes),
             lastResort: try input.lastResort.map {
-                OccultaBundle.WirePrekey(id: $0.id, publicKey: try Self.bytes($0.publicKey))
+                OccultaBundle.WirePrekey(id: $0.id, publicKey: try Self.bytes($0.publicKey), kemPublicKey: try $0.kemFill.map(Self.kemBytes))
             }
         )
     }

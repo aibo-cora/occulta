@@ -20,13 +20,23 @@ import OccultaFormats
 /// bookkeeper's limits were broken. Keeping a record within them is `PrekeyBookkeeper`'s job, eviction
 /// included (stage 1 decision, 2026-10-09).
 ///
-/// Also reads today's format, the JSON-encoded `ForwardSecrecy`, so existing records can be migrated.
+/// Version 3 holds the ML-KEM halves of the post-quantum forward secrecy design (`PQ_FORWARD_SECRECY.md` §9, §5.2):
+/// our wrapped seeds and the contact's public keys. Their worst case sets the capacity, which is the same for every
+/// phone and every contact, whether or not a record holds a half.
+///
+/// Also reads version 2, 16 KiB, which only `DatabaseMigration.migratePrekeyRecordCapacity` has a use for, and today's
+/// format, the JSON-encoded `ForwardSecrecy`, so existing records can be migrated.
 nonisolated
 struct PrekeyRecordCodec {
 
-    static let capacity      = 16 * 1024
-    static let formatVersion: UInt8 = 2
+    /// 80 KiB: the worst case of §5.2, about 72 KB, rounded up to the next 16 KiB with at least 2 KiB to spare (D-PQ1).
+    static let capacity      = 80 * 1024
+    static let formatVersion: UInt8 = 3
     static let headerSize    = 5
+
+    /// Version 2's size and tag: every record written before the ML-KEM halves.
+    static let version2Capacity = 16 * 1024
+    static let version2Format: UInt8 = 2
 
     enum CodecError: Error, Equatable {
         /// The encoded record doesn't fit `capacity`. A broken bookkeeper limit, never a normal state.
@@ -51,19 +61,22 @@ struct PrekeyRecordCodec {
 
     func decode(_ plaintext: Data) throws -> PrekeyRecord {
         switch plaintext.first {
-        case Self.formatVersion: return try self.decodeCurrent(plaintext)
-        case UInt8(ascii: "{"):  return try self.decodeLegacy(plaintext)
-        default:                 throw CodecError.malformed
+        case Self.formatVersion:   return try self.decodeFramed(plaintext, capacity: Self.capacity)
+        case Self.version2Format:  return try self.decodeFramed(plaintext, capacity: Self.version2Capacity)
+        case UInt8(ascii: "{"):    return try self.decodeLegacy(plaintext)
+        default:                   throw CodecError.malformed
         }
     }
 
-    // MARK: - Current format
+    // MARK: - Versions 2 and 3
 
-    private func decodeCurrent(_ plaintext: Data) throws -> PrekeyRecord {
-        guard plaintext.count == Self.capacity else { throw CodecError.malformed }
+    /// Both share one layout, and differ in the capacity and the fields a payload may hold: a version 2 payload has no
+    /// ML-KEM field, which decodes as `nil`.
+    private func decodeFramed(_ plaintext: Data, capacity: Int) throws -> PrekeyRecord {
+        guard plaintext.count == capacity else { throw CodecError.malformed }
         let bytes  = [UInt8](plaintext)
         let length = bytes[1...4].reduce(0) { ($0 << 8) | Int($1) }
-        guard length <= Self.capacity - Self.headerSize else { throw CodecError.malformed }
+        guard length <= capacity - Self.headerSize else { throw CodecError.malformed }
 
         let payload = Data(bytes[Self.headerSize ..< Self.headerSize + length])
         do {

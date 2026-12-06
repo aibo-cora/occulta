@@ -206,7 +206,9 @@ bundles sealed to it (Bug 243, **open, needs a decision**).
 **Why.** ML-KEM runs only on iOS 26+ (`PostQuantumProvider`, `#available(iOS 26, *)`). Any pair where one side is
 older gets classical crypto only. A well-resourced adversary records traffic now to decrypt later.
 Show each contact's post-quantum status, and give at-risk users a setting that refuses to send
-classical-only messages.
+classical-only messages. The compose indicator's "Quantum-Resistant" mark, signed off 2026-12-03 with the proposed
+post-quantum forward secrecy (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §7.5), is the per-send half of this; the
+status shown here must agree with it.
 
 **Split, 2026-11-24.** The step has two halves:
 - **7a. Show each contact's status.** Built on `v2.1.0/contact-protection-status`, not merged. The detail screen reads

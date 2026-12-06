@@ -19,6 +19,8 @@ struct ComposeHeroV3: View {
     /// `nil` hides the indicator — used for group compose, where the answer
     /// is per-recipient rather than a single yes/no.
     var secrecy: NextSendSecrecy? = nil
+    /// Whether that next send is sealed to a key with an ML-KEM half: the indicator then adds its Quantum-Resistant mark.
+    var quantumResistant = false
     /// The recipient's name, for the secrecy description.
     var recipientName = ""
     let onEncrypt:        () async -> Void
@@ -130,7 +132,7 @@ struct ComposeHeroV3: View {
 
             // Its own line, below the size and the Encrypt button, with its description (D2).
             if let secrecy = self.secrecy {
-                SecrecyIndicator(secrecy: secrecy, name: self.recipientName)
+                SecrecyIndicator(secrecy: secrecy, name: self.recipientName, quantumResistant: self.quantumResistant)
                     .padding(.top, 10)
             }
         }
@@ -171,6 +173,10 @@ struct SecrecyIndicator: View {
     var standard = false
     /// A Not verified contact: the forward-secret state drops its green, keeping its label and description (Q-09).
     var isNotVerified = false
+    /// The next send is sealed with §3.1 to a key with an ML-KEM half (`PQ_FORWARD_SECRECY.md` §7.5): the green and blue
+    /// states get a third label segment and one more sentence. Never shown for the long-term state, or for a card
+    /// contact's Standard Encryption, whatever it says.
+    var quantumResistant = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -203,25 +209,33 @@ struct SecrecyIndicator: View {
 
     private var label: String {
         if self.standard { return IntroCardCopy.standardEncryptionLabel }
-        switch self.secrecy {
-        case .forwardSecret: return "Single View · Forward Secret"
-        case .temporaryKey:  return "Multiple Views · Temporary Key"
+        return Self.label(self.secrecy, quantumResistant: self.quantumResistant)
+    }
+
+    private var description: String {
+        Self.description(self.shown, name: self.name, quantumResistant: self.quantumResistant && !self.standard)
+    }
+
+    /// The label of `secrecy`: the Quantum-Resistant segment is added to the two forward-secret states only (§7.5).
+    static func label(_ secrecy: NextSendSecrecy, quantumResistant: Bool = false) -> String {
+        switch secrecy {
+        case .forwardSecret: return quantumResistant ? "Single View · Forward Secret · Quantum-Resistant" : "Single View · Forward Secret"
+        case .temporaryKey:  return quantumResistant ? "Multiple Views · Temporary Key · Quantum-Resistant" : "Multiple Views · Temporary Key"
         case .longTerm:      return "Multiple Views · Long-Term Key"
         }
     }
 
-    private var description: String {
-        Self.description(self.shown, name: self.name)
-    }
-
-    /// What `secrecy` means for a message to `name`. "The recipient" stands in for a contact with no given name.
-    static func description(_ secrecy: NextSendSecrecy, name: String) -> String {
+    /// What `secrecy` means for a message to `name`. "The recipient" stands in for a contact with no given name. With
+    /// `quantumResistant`, the green and blue states say one thing more, in the words the owner signed off (§7.5).
+    static func description(_ secrecy: NextSendSecrecy, name: String, quantumResistant: Bool = false) -> String {
         let name = name.isEmpty ? "the recipient" : name
         switch secrecy {
         case .forwardSecret:
             return "Once \(name) opens it, \(name)'s phone can no longer open saved copies."
+                + (quantumResistant ? " That holds even against a future quantum computer." : "")
         case .temporaryKey:
             return "This message can be opened by anyone who gets into \(name)'s device for 30 days or more, until the temporary key expires. Wait for \(name)'s reply before sending anything sensitive."
+                + (quantumResistant ? " After that, saved copies stay closed even to a future quantum computer." : "")
         case .longTerm:
             return "This message can be opened by anyone who gets into either device, yours or \(name)'s, with no time limit. Hold back anything sensitive."
         }
