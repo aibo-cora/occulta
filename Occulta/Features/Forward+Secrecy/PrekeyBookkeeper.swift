@@ -152,6 +152,12 @@ struct PrekeyBookkeeper {
     /// A key with an ML-KEM half sends its encapsulation key too, derived by unwrapping the wrapped seed
     /// (`publicKeyOfKEM`, `PQ_FORWARD_SECRECY.md` §3.5): it isn't stored, as the P-256 one isn't. A key whose half won't
     /// give one is left out with the key, so a batch is never mixed.
+    ///
+    /// No batch goes out when every one-time key, or the last-resort key, would be left out: the contact makes the first
+    /// copy of a batch ID final and takes its last-resort key as ours, so such a copy would leave them nothing to seal to
+    /// and refuse the complete one for good. A send where the derivation failed for a moment then carries no batch, and the
+    /// next one tries again (Bug 249). Leaving out only some one-time keys costs nothing lasting: the contact uses one
+    /// of the others, which delivers the batch.
     func pendingBatch(
         in record: PrekeyRecord, publicKeyOfBlob: (Data) -> Data?, publicKeyOfKEM: (PrekeyRecord.OwnKey) -> Data?
     ) -> OutboundBatch? {
@@ -165,12 +171,10 @@ struct PrekeyBookkeeper {
                 OccultaBundle.WirePrekey(id: Self.uuidString(key.id), publicKey: publicKey, kemPublicKey: $0)
             }
         }
-        return OutboundBatch(
-            id: batch.id,
-            generatedAt: batch.createdAt,
-            prekeys: batch.keys.compactMap(wire),
-            lastResort: batch.lastResort.flatMap(wire)
-        )
+        let prekeys = batch.keys.compactMap(wire)
+        let lastResort = batch.lastResort.flatMap(wire)
+        guard prekeys.isEmpty == batch.keys.isEmpty, (lastResort == nil) == (batch.lastResort == nil) else { return nil }
+        return OutboundBatch(id: batch.id, generatedAt: batch.createdAt, prekeys: prekeys, lastResort: lastResort)
     }
 
     // MARK: - Receiving from the contact

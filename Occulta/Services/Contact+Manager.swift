@@ -1841,8 +1841,14 @@ extension ContactManager {
 
     /// Whether a batch of ours for `sender` carries ML-KEM halves: this phone has ML-KEM and the pairing holds exchange
     /// secrets (`PQ_FORWARD_SECRECY.md` §7.1). Nothing about the contact's build or the Secure Mode depth is in it.
+    ///
+    /// A card conversation holds its secrets in its state and has no key row, so they are read there, as
+    /// `quantumMaterialForSend` reads them for the send (§7.3; Bug 248).
     fileprivate func issuesHalves(to sender: Contact.Profile, using cryptoOps: Manager.Crypto) -> Bool {
-        Self.canSealKEM(quantumMaterial: try? self.resolveQuantumMaterial(for: sender, using: cryptoOps))
+        if case .conversation(_, _, _, _, let held, _, _) = sender.cardState {
+            return Self.canSealKEM(quantumMaterial: held)
+        }
+        return Self.canSealKEM(quantumMaterial: try? self.resolveQuantumMaterial(for: sender, using: cryptoOps))
     }
 
     /// Resolves the sender's ML-KEM quantum key material for hybrid session key derivation.

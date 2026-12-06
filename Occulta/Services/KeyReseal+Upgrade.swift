@@ -168,13 +168,15 @@ extension KeyReseal {
     ///
     /// - A commit made and the record not swapped is stranded however the launch got there.
     /// - Before the commit, the upgrade is stranded once a batch was saved: some rows are hybrid and the epoch says classical.
-    ///   One that stopped before saving anything left the store as it was.
+    ///   One that stopped before saving anything left the store as it was, unless it took up the pending record of an earlier
+    ///   launch, which may have saved batches before it was stopped. Then rows may be hybrid though this launch moved nothing,
+    ///   and the passes after it would read them as unreadable and start them over (Bug 250).
     @MainActor
     static func upgradeIsStranded(context: ModelContext, keyManager: any KeyManagerProtocol, progress: Progress) -> Bool {
         guard let config = (try? context.fetch(FetchDescriptor<AppLayerConfig>()).first) ?? nil else { return false }
 
         switch try? Self.upgradeState(config: config, keyManager: keyManager) {
-        case .needsUpgrade?:                      return progress.movedAnything
+        case .needsUpgrade?:                      return progress.movedAnything || progress.reusedPendingRecord
         case .finishSwap?:                        return true
         case .current?, .waiting?, .epochMissing?: return false
         case nil:                                 return progress.movedAnything
@@ -248,6 +250,7 @@ extension KeyReseal {
         if let existing {
             pending = existing
             report.pendingReused = true
+            progress?.pendingRecordReused()
         } else {
             let made: TierPQRecord?
             do { made = try keyManager.makeHybridPQRecord() } catch { throw UpgradeAborted(reason: .postQuantumUnavailable) }
