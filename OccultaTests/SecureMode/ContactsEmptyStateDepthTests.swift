@@ -32,6 +32,13 @@ struct ContactsEmptyStateDepthTests {
         return try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
     }
 
+    /// The screen's empty-state decision: the same `listing(...).visible` the contacts tab's body reads.
+    private func isEmptyList(_ contacts: [Contact.Profile], atDepth depth: Int) throws -> Bool {
+        let filter = try #require(ContactListFilter(depth: depth))
+
+        return filter.listing(contacts).visible.isEmpty
+    }
+
     /// A contact only the real depth sees.
     private func makeHiddenContact(in context: ModelContext) throws -> Contact.Profile {
         let profile = Contact.Profile(
@@ -62,7 +69,7 @@ struct ContactsEmptyStateDepthTests {
         let stored = try context.fetch(Contact.Profile.descriptor)
         #expect(stored.count == 2)
 
-        #expect(ContactListFilter.isEmptyList(stored, atDepth: security.currentDepth))
+        #expect(try self.isEmptyList(stored, atDepth: security.currentDepth))
     }
 
     @Test func sameContacts_atRealDepth_screenIsNotEmpty() throws {
@@ -73,11 +80,11 @@ struct ContactsEmptyStateDepthTests {
         try context.save()
 
         let stored = try context.fetch(Contact.Profile.descriptor)
-        #expect(!ContactListFilter.isEmptyList(stored, atDepth: 0))
+        #expect(try !self.isEmptyList(stored, atDepth: 0))
     }
 
-    @Test func noContacts_screenIsEmpty() {
-        #expect(ContactListFilter.isEmptyList([], atDepth: 0))
-        #expect(ContactListFilter.isEmptyList([], atDepth: 1))
+    @Test func noContacts_screenIsEmpty() throws {
+        #expect(try self.isEmptyList([], atDepth: 0))
+        #expect(try self.isEmptyList([], atDepth: 1))
     }
 }

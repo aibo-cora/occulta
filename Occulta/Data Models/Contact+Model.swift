@@ -419,6 +419,17 @@ extension Contact.Profile {
             sortBy: [SortDescriptor(\.familyName)]
         )
     }
+
+    /// Who exists, for a screen that opens the contacts itself (`ShareRecipientsModel`) and keeps `@Query` only
+    /// for their identifiers and to hear of an insert or a delete. Excludes soft-deleted rows, as `descriptor`
+    /// does, and fetches the one column, so no name, picture or key record is loaded to be read once and dropped.
+    /// Unsorted: the family name is ciphertext, so sorting on it orders nothing, and the screen sorts the names it
+    /// opens.
+    static var identifiersDescriptor: FetchDescriptor<Contact.Profile> {
+        var descriptor = FetchDescriptor<Contact.Profile>(predicate: #Predicate { $0.deletionToken == nil })
+        descriptor.propertiesToFetch = [\.identifier]
+        return descriptor
+    }
 }
 
 enum Scopes: Codable {

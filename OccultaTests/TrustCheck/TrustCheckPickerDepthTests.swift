@@ -95,7 +95,7 @@ struct TrustCheckPickerDepthTests {
         #expect(!atDuress.contains(hiddenNotVerified.identifier))
 
         // Every row is in what the shared filter shows at that depth.
-        let visible = Set(ContactListFilter.visibleContacts(all, atDepth: 1).map(\.identifier))
+        let visible = Set(try #require(ContactListFilter(depth: 1)).listing(all).visible.map(\.contact.identifier))
         #expect(Set(atDuress).isSubset(of: visible))
     }
 
