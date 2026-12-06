@@ -16,7 +16,7 @@ struct TrustScenarioCopyTests {
 
     /// Every string the flow can show for a scenario, for a contact and for none.
     private func texts(for scenario: TrustScenario) -> [String] {
-        var texts = [scenario.title(), scenario.title(name: "Alex"), scenario.subtitle, scenario.pickerTitle, scenario.emptyListText]
+        var texts = [scenario.title(), scenario.title(name: "Alex"), scenario.subtitle, scenario.pickerTitle, scenario.emptyListText, scenario.section.header]
 
         for status in [VerificationStatus.verified, .unverified, .pending] {
             for canRevoke in [true, false] {
@@ -47,6 +47,29 @@ struct TrustScenarioCopyTests {
 
         for text in texts {
             #expect(HiddenStateWordList.violations(in: text).isEmpty, "“\(text)”")
+        }
+    }
+
+    @Test("Every section header passes the word list")
+    func sectionHeaders() {
+        for text in TrustSection.allCases.map(\.header) + [TrustSection.settingHeader] {
+            #expect(HiddenStateWordList.violations(in: text).isEmpty, "“\(text)”")
+        }
+    }
+
+    @Test("A suspicious call or message is never said to be sent, and the Challenge names the channel they used")
+    func suspiciousMessageWording() {
+        #expect(TrustScenario.suspiciousMessage.title() == "I got a suspicious call or message from someone I know")
+        #expect(TrustScenario.suspiciousMessage.title(name: "Alex") == "I got a suspicious call or message from Alex")
+
+        let challenge = TrustRemedy.challenge.content(for: .suspiciousMessage, status: .verified, name: "Alex")
+        #expect(challenge.steps == ["Send Alex a Challenge, through a different channel than the one they used."])
+
+        for scenario in TrustScenario.allCases {
+            for text in self.texts(for: scenario) {
+                #expect(!text.lowercased().contains("sent a suspicious"), "\(scenario): “\(text)”")
+                #expect(!text.contains("than the suspicious message"), "\(scenario): “\(text)”")
+            }
         }
     }
 
