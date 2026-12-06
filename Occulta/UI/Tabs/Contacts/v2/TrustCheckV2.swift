@@ -119,6 +119,8 @@ struct TrustCheckSheetV2: View {
 
     @Query(Contact.Profile.descriptor) private var contacts: [Contact.Profile]
 
+    private static let rowInsets = EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 12)
+
     private var isSensitive: Bool {
         guard let profile = self.profile else { return false }
 
@@ -149,7 +151,7 @@ struct TrustCheckSheetV2: View {
                     self.header(names: names)
                 }
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
 
                 ForEach(TrustSection.groups(of: scenarios), id: \.section) { group in
                     Section {
@@ -162,6 +164,7 @@ struct TrustCheckSheetV2: View {
                                     subtitle: scenario.subtitle
                                 )
                             }
+                            .listRowInsets(Self.rowInsets)
                         }
                     } header: {
                         self.sectionHeader(group.section.header)
@@ -171,12 +174,14 @@ struct TrustCheckSheetV2: View {
                 if let profile = self.profile, let name {
                     Section {
                         self.hideRow(for: profile, name: name)
+                            .listRowInsets(Self.rowInsets)
                     } header: {
                         self.sectionHeader(TrustSection.settingHeader)
                     }
                 }
             }
             .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Trust Check")
             .navigationBarTitleDisplayMode(.inline)
@@ -222,9 +227,9 @@ struct TrustCheckSheetV2: View {
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Text("What happened?")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                 Text("Pick what's going on — you'll land on the right action")
-                    .font(.system(size: 14))
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
         }
@@ -279,7 +284,6 @@ struct TrustCheckSheetV2: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 1)
     }
 }
 
