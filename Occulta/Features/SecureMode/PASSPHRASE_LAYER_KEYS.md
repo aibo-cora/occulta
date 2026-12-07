@@ -529,7 +529,8 @@ Open, needs a decision. Tracked as `Docs/v2.0.0` step 4 and `bugs.md` Bug 120.
   - a coercer who keeps a duress depth open long enough pushes the real depth's data off the ring, which
     wipes it without any sign.
 
-  Not proposed for v2.0.0.
+  Not proposed for v2.0.0. *2026-12-07: recorded as Bug 120's candidate fix (`bugs.md`), under independent spaces
+  and with hybrid ECDH and ML-KEM-1024 wraps, iOS 26+; the ring's silent wipe and slot allocation stay open.*
 - **The same fact also leaks outside storage.** The transport's records show an ongoing exchange with a
   contact the surrendered depth doesn't show (the open items under the 2026-10-04 requirement below).
 
