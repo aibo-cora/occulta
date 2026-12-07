@@ -1,6 +1,7 @@
 # Message Persistence — Design Findings
 
 **Status:** Exploratory — no SPEC.md yet, not scoped for a release
+**Multi-person threads:** `Docs/Features/Group Conversations/FINDINGS.md` builds on this document and inherits its open questions.
 **Context:** Design discussion, 2026-07-14. Originates from the friction report's Sweep 2 (`Friction/USER_ENGAGEMENT_FRICTION.md`, C3/H1/H2) — "one persisted store + one inbox UI + one notification hook" for drafts, message history, and inbound delivery. Captures the security investigation done before any schema or code is written, so the reasoning isn't lost before this gets formally scoped.
 
 **Scope narrowed 2026-07-14.** Sent/received message-history persistence (C3, H2) is deferred, not decided against permanently — the findings and options below (D-01–D-12, Options B–H) remain the reference if that work resumes later. What's moving forward now is drafts only (H1 — composition state loss), which turned out to be a meaningfully smaller and simpler problem once separated from unbounded message history: see "Drafts — Resolved Design" below for the settled schema, key scheme, and purge behavior.

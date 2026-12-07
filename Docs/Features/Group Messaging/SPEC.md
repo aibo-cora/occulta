@@ -273,7 +273,7 @@ RecipientPayload
 
 ## Out of Scope (v1.9.0)
 
-- Message persistence / conversation threading
+- Message persistence / conversation threading — exploratory design in `Docs/Features/Group Conversations/FINDINGS.md`
 - Group admin roles
 - Member notifications ("you were added to a group")
 - Key ratcheting on member removal — not needed; each bundle uses a fresh random session key
