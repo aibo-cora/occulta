@@ -10613,6 +10613,36 @@ only when someone uses it (the "decoys go stale" cost, accepted).
   of noise rows in every session doesn't close it: a single changed row would gain a cover story, but across several
   images a contact edited often changes the same row again and again, while such churn picks rows at random, so the
   pattern picks out live rows.
+- **Candidate fix, recorded 2026-12-07 (not adopted; this entry stays open, needs a decision).** The spec's one full
+  fix (`PASSPHRASE_LAYER_KEYS.md`, "public keys and append-only storage"), brought up to the passphrase design. It is
+  weighed against this entry when ML-KEM reaches every supported phone.
+  - **Why public keys.** To hide which space is active, every session has to add rows for every space, including
+    ones it can't open and doesn't know exist. Only sealing to a public key does that; no symmetric scheme can.
+  - **Hybrid wraps.** Each row is sealed with an ephemeral P-256 ECDH and an ML-KEM-1024 encapsulation to its slot's
+    public keys. ECDH alone would let anyone who breaks P-256 skip the phrase, since the public key sits on the phone:
+    weaker than today's hybrid local DB key and than the phrase design's PBKDF2 term. CryptoKit's ML-KEM is iOS 26+,
+    against a deployment target of 18.6, and the app takes no third-party crypto. So: raise the target to iOS 26, or
+    use the format only on iOS 26+ installs (two formats, a wrap upgrade when the phone's iOS is upgraded; the format
+    shows the OS version, nothing about spaces).
+  - **Key slots.** The public keys must be readable with no phrase, so a plain list would count spaces in one image.
+    A fixed number of slots, the unused ones holding real-looking key pairs whose private halves are discarded at
+    once: always the same count in one image.
+  - **Dummy slots match real ones** in everything an examiner sees: the same key types, generated the same way, and
+    the same number of rows appended to every slot each session, a real slot's quota carrying its changes and padding,
+    a dummy's all padding. That traffic replaces today's noise rows.
+  - **Pruning.** Only a slot's owner can tell its stale rows, and nobody owns a dummy. The spec's answer is a
+    fixed-size ring: rows drop off by age in every slot alike, and each space re-appends its live state before it
+    falls off. Its cost, from the spec: a coercer who keeps a decoy open long enough pushes the real space's data off
+    the ring, a silent wipe. Open sub-problem.
+  - **Slot allocation.** A new space needs a free slot, and a session can't tell a dummy slot from another space's:
+    knowing which slots are free is knowing which are used. Overwriting an occupied slot would destroy that space,
+    and "Add another space" is offered in every space. A slot chosen from the space key collides by chance (about 5%
+    for 3 spaces in 64 slots); more slots cost key storage (1,568 bytes per ML-KEM-1024 public key) and an append per slot
+    every session. Open sub-problem.
+  - **What still shows across images:** a new space's slot key changing, as a new space's first rows show today.
+    Refreshing dummy keys at random to cover it isn't possible, for the allocation reason above.
+  - **Costs:** a custom encrypted log in place of the SQLite row store; growth and battery from appending to every slot
+    each session; a cap on the number of spaces.
 
 ---
 

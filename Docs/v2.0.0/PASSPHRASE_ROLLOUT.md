@@ -1331,6 +1331,10 @@ Rule 3 allows only two visible states: lock off and lock on.
 only full fix for write frequency, and rules it out for v2.0.0. Its wraps would also rest on elliptic-curve key
 agreement alone. Today's hybrid local DB key doesn't: its keychain random component exists so the store needs
 more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ against a deployment target of 18.6.
+*2026-12-07:* recorded as Bug 120's candidate fix (`bugs.md`), with hybrid wraps (ECDH and ML-KEM-1024), padded key
+slots whose dummies match real slots in keys and appends, and two open sub-problems: pruning (the spec's ring and its
+silent wipe) and allocating a slot to a new space without knowing which slots are taken. Not adopted; Bug 120 stays
+open.
 
 ---
 
