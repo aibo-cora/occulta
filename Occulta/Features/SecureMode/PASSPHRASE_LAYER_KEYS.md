@@ -358,8 +358,9 @@ open items were decided 2026-11-28, as listed there.
   rollout summary).
 - *Stated limits, decided 2026-12-03:* one person paired in two spaces holds the same identity key in both records,
   so their phone shows both pairings are yours (rollout §6, 15b); an introduction card's conversation keeps the card
-  key's fingerprint (rollout §8, 30); an examiner with a file image sees the old store beside the new one until the
-  real user finishes an 8a migration (rollout §3.1). Pairings made on 2.0.1 to 2.0.4 get the same re-pair note as
+  key's fingerprint (rollout §8, 30); ~~an examiner with a file image sees the old store beside the new one until the
+  real user finishes an 8a migration (rollout §3.1)~~ *(reopened 2026-12-07: it shows the migration began at a decoy;
+  open, needs a decision, with the decoy emptying in front of the coercer, rollout §3.1)*. Pairings made on 2.0.1 to 2.0.4 get the same re-pair note as
   older ones (rollout §8, 31).
 - *Open, needs a decision:* the across-images limit above (Bug 120; *2026-12-03:* still open, and rewriting random
   noise rows each session doesn't close it, since an often-edited row changes again and again); when today's store is

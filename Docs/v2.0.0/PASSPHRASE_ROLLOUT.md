@@ -235,6 +235,9 @@ size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the
 - ~~**pairings made on 2.0.1 to 2.0.4**; **the phrase key's creation date**; **one identity key across a person's
   pairings in two spaces**; **what "drop that layer" drops when chosen at a decoy**~~ (raised 2026-11-29). *Decided
   2026-12-03 (above).*
+- **two traces of a migration started at a decoy** (raised 2026-12-07; §3.1): the old store left beside the new one
+  shows it in one image, and the decoy empties in front of the coercer (item 29). A proposal, a migration at a decoy
+  moving the whole store as one legacy space, is in §3.1, not decided.
 
 The three gaps the opt-in raised were decided 2026-11-28 (above). Stage 2's other part, the model sweep for requirement 5, is still to do (§7.2),
 and so is item 24's check against the long-term slot's derivation.
@@ -928,8 +931,8 @@ that opens a space with content (4b, §1.2).
     its phrase. It is the one exception to "no progress record".
   - What it shows: that the install predates 2.1.0. It reverses "no PIN path after opting in" for those installs
     only, as an entry that opens nothing once the old store is gone.
-  - Left: an examiner with a file image sees the old store beside the new one until the real user finishes, within
-    today's exposure; a stated limit until then.
+  - ~~Left: an examiner with a file image sees the old store beside the new one until the real user finishes, within
+    today's exposure; a stated limit until then.~~ *Reopened 2026-12-07: not today's exposure (below).*
   - Not chosen: a PIN/phrase switch only while layers remain (the tell above); the entry in Settings in every space
     (the same fact, one step deeper).
 - **"Drop that layer" and who finishes. Decided 2026-12-03 by the owner** (§8, item 8):
@@ -941,6 +944,78 @@ that opens a space with content (4b, §1.2).
   - **Dropping** leaves that layer's old-store copy behind, so the migration can finish. Its rows in the new store stay
     as they are: they open under its phrase if it comes back, and look like noise otherwise. The copy says so.
   - Not chosen: letting a decoy drop itself, which gains nothing and gives a decoy an action toward finishing.
+
+**Open, needs a decision (raised 2026-12-07 by the owner): two traces of a migration started at a decoy.**
+- **The old store left beside the new one.** Today every install has the old store, so its existence says nothing.
+  After 2.1.0, a new store in use with the old store still beside it, for as long as the real user hasn't finished,
+  says one thing: the migration started at a layer that isn't the real one, and other layers exist. A PIN-only
+  install, or one migrated from the real depth, loses the old store at its first cold-launch unlock. One image with no
+  phrase tells the two apart; across images the real user's later batch shows too. 4b per layer (above) makes the old
+  store smaller, not absent. The 2026-12-03 stated limit called this today's exposure, which it isn't.
+- **The decoy empties in front of the coercer.** Most contacts are created at the real depth and shown at the decoys
+  (`visibleThroughDepth` holds `Int.max`; the setup's "the contacts you choose"), and under item 29 each contact goes
+  only to the space it was created in. A decoy that migrates alone takes almost nothing with it, so the coercer who
+  taps Migrate Now there sees a nearly empty space a minute after a full one. On a PIN-only install Migrate Now keeps
+  every contact. Item 29's stated limit was written for a coercer who knew a decoy before the migration and checks
+  later; under 8a the coercer is the one migrating. A keyless copy was considered and dropped on 2026-11-15 (item 29),
+  for a decoy that looked full; it is not reconsidered here, since the proposal below keeps the decoy's view instead.
+
+**Proposed 2026-12-07, not decided: a migration started at a decoy moves the whole store.** It would close both
+traces and replace 4b per layer.
+- **What a decoy's Migrate Now does.** The decoy's phrase is generated, shown and checked as now. Then the whole of
+  today's store, every layer's records with their depth stamps, is sealed into the new store as one **legacy space**:
+  rows of the one size, under a random key `K_L`, shuffled with noise like any migration (§8, 23). Nothing is split by
+  space yet. Today's store is under the one local DB key, so a session at any depth can read all of it.
+- **How each layer still opens it.**
+  - Every PIN in today's verifier arrays gets a **PIN slot**: `K_L` and that PIN's depth, sealed under a key from the
+    PIN and the device-only key, in a fixed array of 32 slots (`AppLayerConfig.maxDepthCount`), the rest random bytes.
+    "Use an old PIN" trial-opens the slots. Every install made before 2.1.0 that has opted in carries the array, all
+    random on a PIN-only install, so its presence says what "Use an old PIN" already says.
+  - The decoy's new phrase opens one **access row**, sealed under its phrase key like any row: `K_L` and its depth.
+    The decoy's view is then exactly today's, borrowed contacts included.
+  - The decoy's own PIN slot is overwritten with random bytes at the first cold-launch unlock of its phrase with
+    content, so its old PIN then fails as on a PIN-only install after 4b. The access row names the slot.
+- **The old store** is deleted at 4b's first cold-launch unlock with content, on every install alike: the legacy space
+  holds everything it did. 4b per layer and the manifest link are no longer needed.
+- **The real user finishes** with the real PIN, which opens the legacy space at depth 0 and offers to finish. The one
+  sitting (Rule 2) gives every layer its phrase and splits the legacy space by item 29: each contact to the space it
+  was created in. The decoy that migrated first needs its phrase typed again, which writes its space and rewrites its
+  access row as an ordinary row; or "drop that layer". Then the legacy space and its slots are shredded. The decoy
+  loses its borrowed contacts here, in private, which is item 29's stated limit as written.
+- **A second decoy** that migrates before the real user finishes gets its own phrase and access row into the same
+  legacy space; nothing else moves.
+- **Layers a coercer created** (7d) stay in the legacy space with their PINs, since dropping them from a decoy would
+  be visible to the coercer who made them; they are dropped when the real user finishes.
+
+**What each observer sees under the proposal.**
+- *One image, no phrase:* the new store's rows, its noise and the 32-slot array, the same as after any migration. The
+  old store is gone at 4b everywhere.
+- *A coercer at the decoy:* the decoy unchanged, the same lock screen and "Use an old PIN", and the decoy's old PIN
+  failing after the first cold unlock, as on a PIN-only install.
+- *Across images:* the decoy's migration writes the whole store, as the real depth's does; the real user's finish
+  rewrites it later, a whole-space write within Bug 120.
+- *Code execution, or the passcode with the PIN or the decoy's phrase:* the legacy space opens whole, as today's store
+  does today (Bug 119); no weaker.
+
+**Open in the proposal, to settle before deciding:**
+- **The surrendered decoy phrase reads its access row,** which holds a depth number. With a forensic tool and the
+  phrase, an examiner learns the decoy's depth is not 0 until the real user finishes. The row could hold a slot index
+  in place of the depth, with the depth only inside the slot, but the slot still opens with the phrase-derived key.
+- **The migration's length.** At a decoy it seals the whole store, so it takes as long as the real data needs. A decoy
+  showing 3 contacts that takes a minute to migrate is a tell. The progress screen would have to run on a fixed
+  schedule, at least as long as the largest store it expects.
+- **Disk space.** Sealing the whole store needs room for a second copy; "not enough space" at a decoy showing little
+  data is a weaker form of the same tell. The message is the same at every depth.
+- **A second key format** (the legacy space and its slots) stays until the real user finishes, or until today's store
+  is retired.
+
+**Tests the proposal needs.** Migrate Now at a decoy over a seeded store in every visibility class: every layer's
+records byte for byte in the legacy space; the decoy's view unchanged, borrowed contacts included; every other PIN
+opening its depth through "Use an old PIN"; the decoy's PIN failing after its cold unlock exactly as a PIN-only
+install's does after 4b; the old store gone at 4b; one image's structure the same as a PIN-only migration's. The real
+user's finish: the split by item 29, a dropped layer's rows shredded, the legacy space and slots gone. A crash at any
+step leaves the old store whole until the new store verifies (M6). **No data is lost:** nothing is split or dropped
+before the real user's sitting, and the old store stays until the legacy space opens at a cold launch.
 
 *The earlier, forced version (2026-10-19 to 2026-11-27):*
 
@@ -1921,6 +1996,8 @@ there and aren't repeated here.
       limit. In one image it is an ordinary row.
 29. **What the migration does with data that doesn't map one to one** (added 2026-11-03 while writing §3.3's
     tests; ~~not decided~~ *decided 2026-11-15 by the owner, below*). §3.3's expectations need both answers.
+    - *2026-12-07:* under 8a the loss happens in front of the coercer who migrates the decoy; open, needs a decision,
+      with a proposal in §3.1 that keeps the decoy's view until the real user finishes.
     - **Decided 2026-11-15: each contact goes only to the space it was created in** (`decisions.md`, 2026-11-15).
       A contact with `originDepth` 0 goes to the real space, with its pairing and prekeys, whatever its visibility;
       one created at duress depth N goes to space N. No space gets a copy. Copies would hold the same prekey blobs
