@@ -205,8 +205,10 @@ decisions, 2026-12-03"), one at a time:
   install's doesn't.
 - **"Drop that layer" at a decoy** (§8, item 8; §3.1): only the real depth can finish the migration, and the drop
   appears only in its sitting.
-- **A file refused in the wrong space** (UX finding 15; §8, item 24): Occulta keeps no copy; the refusal screen
-  offers "Save a copy to Files" in every space.
+- **A file refused in the wrong space** (UX finding 15; §8, item 24): Occulta keeps no copy; ~~the refusal screen
+  offers "Save a copy to Files" in every space.~~ *(2026-12-08, reversed:)* the right space opens the original from
+  the channel that delivered it. A file AirDropped straight into Occulta and refused in the wrong space is lost
+  unless the sender resends it.
 - **The phrase key** (§6, 15a, reversed): an Enclave blob in the app container, so nothing of it outlives the app.
 - **One identity key across a person's pairings in two spaces** (§6, 15b): a stated limit, in step 16's guidance.
 - **Pairings made on 2.0.1 to 2.0.4** (§8, 31): the same re-pair note as pairings made before 2.0.1.
@@ -1237,7 +1239,7 @@ it, otherwise it injects a key manager.
 - **Capture (§2.2).** The phrase screens hide the words while `sceneCaptureState` is active; the screenshot notice
   writes nothing.
 - **A refused file (§8, 24).** A refused file opened in place from Files is left as it was, nothing is left in the
-  container, and the refusal screen with its "Save a copy to Files" is identical in every space.
+  container, and the refusal screen ~~with its "Save a copy to Files"~~ is identical in every space.
 - **The phrase key (§6, 15a).** Its blob is in the app container; opting in creates no keychain item.
 
 **The lock turned on and off after migration.** On every starting state, after migration:
@@ -1568,7 +1570,7 @@ back after the old store is deleted, so the riskiest operation runs once and is 
 | 3 | Key derivation, space keys; vault into the new store | Spec §1 (PBKDF2 over word indices, the `ECDH(d, P)` term, *its Enclave key a blob in the app container, 2026-12-03, §6 15a*); the vault's own key and on-screen Face ID gate; vault notes past their budget in overflow rows (§8, 29); each record bound to its row (step 5, §1.6); the row size set from the field limits, with its maximal-record test (§8, 29), and the locator tag if the device run is over the threshold (§1.5) | 2–3 |
 | 4 | Contacts into the new store | One padded text record per contact, each in the space it was created in, at the one row size (§8, 29), long text in overflow rows, a retired key without its ML-KEM material and at most two kept (§8, 29); the migration's rows and noise in one shuffled order, then one rebuild (§8, 23); ~~photos in their own table at one size, re-encoded, with no noise rows;~~ photos re-encoded, as records in the same table (§1.5); a manifest row per space (§8, 28); drafts as records in their space, with attachments that last only while it is open (§1.6); the re-pair note on every pairing made before 2.0.1 (§8, 30) *and, from 2026-12-03, on 2.0.1 to 2.0.4 (§8, 31)*; legacy keychain prekeys deleted once their blobs verify (Bug 170); vault entries in their own table with noise rows; groups per space; stamps dropped; deletion that crypto-shreds; prekey blobs (D9); the ~175 sites in §4; the identifier and the group slots and drafts that refer to it (§4) | 4–7 |
 | 5 | Remaining records | Backup keys, custody shards, restore records; the identifier's copies in custody and shard payloads and `TrusteeTag` (§4); the Bug 141 queue and Bug 162's open part, as one padded custody record per owner (ROLLOUT_PLAN stage 4); the backup-export record as a space row (Bug 234); the custody key derived from the space key (Bug 170) | 1–2 |
-| 6 | Phrase setup and the phrase lock screen | Every row of §3.1; the coercion gate (§1.3); *(2026-11-28, opt-in; the effort is not re-estimated)* nothing moving at the update, with its tests (§3.3; gap 1); the offer (Migrate Now, Remind me Later, Dismiss) and its Settings entry beside today's Secure Mode control (§3.2); "drop that layer" (8a) *(2026-12-03: only the real depth finishes)*; ~~the lock screen while PIN and phrase paths coexist~~ *(2026-12-03:* "Use an old PIN" and 4b per layer, §3.1*)*; *(2026-12-03)* the capture rule and the rest of the entry screen (§2.2), "Add another space", "Erase this data", "Remove the lock" and "Set a new phrase", "Forgot your phrase?", "Save a copy to Files" on the refusal screen (§8, 24), and the copy sweep of UX finding 16 with counsel; the Unlock tap, "Lock now" and the padlock; Erase All Data scoped to one space; deleting the old store ~~once every layer has migrated~~ ~~at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped~~ at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped (4b, §1.2); no old-PIN fallback and no graduation; TestFlight notes (downgrade) | 2.5–4 |
+| 6 | Phrase setup and the phrase lock screen | Every row of §3.1; the coercion gate (§1.3); *(2026-11-28, opt-in; the effort is not re-estimated)* nothing moving at the update, with its tests (§3.3; gap 1); the offer (Migrate Now, Remind me Later, Dismiss) and its Settings entry beside today's Secure Mode control (§3.2); "drop that layer" (8a) *(2026-12-03: only the real depth finishes)*; ~~the lock screen while PIN and phrase paths coexist~~ *(2026-12-03:* "Use an old PIN" and 4b per layer, §3.1*)*; *(2026-12-03)* the capture rule and the rest of the entry screen (§2.2), "Add another space", "Erase this data", "Remove the lock" and "Set a new phrase", "Forgot your phrase?", ~~"Save a copy to Files" on the refusal screen (§8, 24)~~ *(dropped 2026-12-08)*, and the copy sweep of UX finding 16 with counsel; the Unlock tap, "Lock now" and the padlock; Erase All Data scoped to one space; deleting the old store ~~once every layer has migrated~~ ~~at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped~~ at the first cold-launch unlock after setup that opens a space with content, once every layer has migrated or been dropped (4b, §1.2); no old-PIN fallback and no graduation; TestFlight notes (downgrade) | 2.5–4 |
 | 7 | Copy and test period | Steps 11 and 16 through counsel; TestFlight on phones with several spaces | 1, plus ~1 calendar week: a 7-day phased release |
 
 **Total: about 13–21 weeks of build, roughly 3–5 months.** Stage 4 and stage 2 decide where in that range it
@@ -1858,12 +1860,18 @@ there and aren't repeated here.
     - **What happens to the refused file. Decided 2026-12-03 by the owner** (UX review finding 15; `decisions.md`,
       2026-12-03). Occulta keeps no copy, as since Bug 101: a copy left in the container would record that someone
       sent the user an Occulta file. A refusal never deletes an original outside the container (Messages, Mail,
-      Files keep theirs), so the right space opens it later from there. The refusal screen offers **"Save a copy to
+      Files keep theirs), so the right space opens it later from there. ~~The refusal screen offers **"Save a copy to
       Files"** for every refused file, in every space: the still-sealed bytes, to a place the user picks. It covers a
       file sent by AirDrop straight into Occulta, and one queued at the lock screen and opened in the wrong space,
-      when its source kept nothing. Not chosen: keeping refused files sealed in the container to retry at each
+      when its source kept nothing.~~ Not chosen: keeping refused files sealed in the container to retry at each
       unlock (a new trace in the container, and little gained where the original sits in Messages or Files);
-      nothing (an AirDropped file is lost).
+      ~~nothing (an AirDropped file is lost).~~
+      **Reversed 2026-12-08 by the owner** (`decisions.md`, 2026-12-03 entry): nothing, no "Save a copy to Files".
+      The channel that delivered the file keeps the original. A file AirDropped straight into Occulta, or queued at
+      the lock screen from a source that kept nothing, and refused in the wrong space is lost when Occulta clears
+      iOS's Inbox copy (`clearInboxes()`, Bug 101); the sender resends it. A stated limit, and more common if Secure
+      Mode becomes accounts. Dropping the button also drops the only path that writes sealed Occulta files into
+      Files.
 25. **A write that reseals all of one space's rows at once groups them** (added 2026-10-31; §1.1, §1.5, Bug 120).
     Rows that change together across two images belong together. With no phrase, an examiner gets which rows make
     up a space and how many it has, which §1.5's "no space tag" is meant to hide. Raised by the owner while ruling

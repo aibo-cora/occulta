@@ -1975,9 +1975,14 @@ review still listed as open, needs a decision, after 2026-11-29.
   leaves the old store and the real layer, which the real PIN still opens; a drop at the real depth migrates every
   other layer and leaves the dropped layer's rows untouched.
 - *A file refused in the wrong space (UX finding 15):* Occulta keeps no copy, as since Bug 101; a refusal never
-  deletes an original outside the app's container. The refusal screen offers "Save a copy to Files" for every
+  deletes an original outside the app's container. ~~The refusal screen offers "Save a copy to Files" for every
   refused file in every space: the still-sealed bytes, to a place the user picks. It covers a file sent by AirDrop
-  straight into Occulta, of which there is no other copy.
+  straight into Occulta, of which there is no other copy.~~ *Reversed 2026-12-08 by the owner:* no "Save a copy to
+  Files". The channel that delivered a file (Messages, Mail, Files and the like) keeps the original, so the right
+  space opens it from there. A file AirDropped straight into Occulta, or queued at the lock screen from a source
+  that kept nothing, and refused in the wrong space is lost when iOS's Inbox copy is cleared; the sender resends it,
+  and an AirDrop sender is in range by definition. A stated limit. It also drops the only path that writes sealed
+  Occulta files into Files.
 - *The phrase key (15a, reversed):* the per-install Enclave key of the `ECDH(d, P)` term is a CryptoKit Enclave
   blob in the app container beside the store, as pair keys and prekeys are, not a keychain item. It is created with
   the store: at first launch on an install made on 2.1.0, at opt-in on an older one. Nothing of it outlives the app,
