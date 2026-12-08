@@ -6,8 +6,17 @@ owner went through §8 on 2026-10-19, and again from 2026-10-29 after the brains
 `decisions.md`. Still open: Bug 120, and when today's store is retired, which is decided while planning the release
 after 2.1.0 (below). Waiting on a measurement: the three listed below, each with its outcome decided.
 
+**Decided 2026-12-09 by the owner: accounts** (`decisions.md`, "Secure Mode becomes accounts, 2026-12-09"; §3.4).
+Secure Mode's depths become independent spaces the user actually uses, each with its own contacts and its own lock,
+a PIN or a passphrase. Nested keys is not chosen. Decision 2 (direct derivation, §1.1) stands, and so do 9a/9b and
+11a. §3.4's conflicts 1, 3 and 6 belonged to nested keys and fall away. Still open, needs a decision: conflict 2
+(a wrong try), 4 (gap 2 on untouched installs), 5 (retiring today's store), and §3.4's three accounts items (a
+passphrase at a decoy of an unconverted install, what converting a Secure Mode install does with the layers a
+coercer created, and whether a fresh 2.1.0 install can still activate today's nested Secure Mode).
+
 **Decided 2026-12-08 by the owner, which supersedes the opt-in migration of 2026-11-28** (`decisions.md`,
-"Two lock types, and nothing moves, 2026-12-08"). The mechanism is open (§3.4):
+"Two lock types, and nothing moves, 2026-12-08"). The mechanism was open (§3.4) *(decided 2026-12-09: accounts,
+above)*:
 - **Nothing moves** at the update or on its own. An install upgraded to 2.1.0 behaves exactly as it does today.
 - **Two lock types, both kept:** a PIN, a simple way to keep out prying eyes, and a passphrase, which encrypts. The
   PIN is not retired.
@@ -19,7 +28,7 @@ after 2.1.0 (below). Waiting on a measurement: the three listed below, each with
   erases the rest (a coerced switch at a decoy destroys the real layer); a passphrase as a gate only, as the whole
   design (no gain over a PIN).
 - **"Save a copy to Files" is dropped** (§8, 24).
-- **Superseded or affected, pending the choice** (each marked where it is): decisions 4, 5, 7a–7d, 8a/8b, and 9b
+- **Superseded or affected** (each marked where it is; accounts chosen 2026-12-09): decisions 4, 5, 7a–7d, 8a/8b, and 9b
   and 11a under nested keys; the 2026-11-28 gaps; the 2026-12-03 "Use an old PIN", "drop that layer", the store's
   retirement and stage 6's screens; §1.2, §1.3, §1.4's offer, §1.5's typo rule, §2.2, §3.1, §3.2's offer, §3.3, §5,
   §6's vault, §7; §8 items 7, 8, 21, 23, 25, 29 and 31; and the 2026-12-07 open item. §3.4 lists the six conflicts.
@@ -42,16 +51,15 @@ after 2.1.0 (below). Waiting on a measurement: the three listed below, each with
 - 1, independent spaces replace the 2026-10-15 storage design (§1.5);
 - 4 and Rule 4, no probation week and no old store as the way back; the old store is deleted once the reseal is
   verified (§1.2, §3.2) *(changed 2026-11-28: at the first cold-launch unlock after setup that opens a space with
-  content)* *(2026-12-08: superseded, pending §3.4)*;
+  content)* *(2026-12-08: superseded; accounts, §3.4)*;
 - 7a to 7d, the coercion gate: lock-off for everyone with one warning, lock-on reseals the current space, coercer-
-  created layers dropped at migration only (§1.3) *(2026-12-08: superseded, pending §3.4)*;
+  created layers dropped at migration only (§1.3) *(2026-12-08: superseded; accounts, §3.4)*;
 - 8a and 8b, kept, but the old store waits until every layer has migrated; Rule 2 stands for the migration (§3.1)
-  *(2026-11-28: 8a gains a "drop that layer" choice)* *(2026-12-08: superseded, pending §3.4)*;
+  *(2026-11-28: 8a gains a "drop that layer" choice)* *(2026-12-08: superseded; accounts, §3.4)*;
 - 9a and 9b, no remove-space action; Erase All Data erases the current space only and leaves the install-wide
-  keys (§5) *(2026-12-08: holds under accounts; under nested keys "the current space" includes the real layer's
-  shared contacts, open, §3.4 conflict 1)*;
-- 11a and 11b, the vault's own key from the space key, with an on-screen Face ID gate (§6) *(2026-12-08: under
-  nested keys, which depth's key the vault uses is open, §3.4)*;
+  keys (§5) *(2026-12-09: holds; accounts chosen, §3.4)*;
+- 11a and 11b, the vault's own key from the space key, with an on-screen Face ID gate (§6) *(2026-12-09: holds,
+  each account's vault from its own key)*;
 - 14, no rehearsal feature (§2.5);
 - 16, D2 of Bug 171: the Enclave does not take part in every guess;
 - 17, the release is 2.1.0, so `release/v2.1.0` and `v2.1.0/` feature branches;
@@ -159,8 +167,8 @@ after 2.1.0 (below). Waiting on a measurement: the three listed below, each with
   classical pairing's `.longTermNoPQ` files opening with the passcode;
 - the transport's records: a stated limit in step 16's guidance;
 - the two prekey items: superseded by D9, their remainders in Bug 120 (open) and Bug 170's stated limit;
-- also struck: "adding a depth shows across images", gone under spaces since 2026-11-02 *(2026-12-08: back under
-  nested keys, §3.4 conflict 6)*.
+- also struck: "adding a depth shows across images", gone under spaces since 2026-11-02 *(2026-12-09: stays struck;
+  accounts chosen)*.
 
 *Superseded 2026-12-08 (above): nothing moves, and the offer goes.* **Decided 2026-11-28 by the owner: the phrase is opt-in** (`Docs/v2.0.0/PASSPHRASE_UX_REVIEW.md` §F and §G, PR #220;
 `decisions.md`, 2026-11-28). It reverses decision 10 and the forced migration of §3.1 and §3.2, and replaces §F's
@@ -361,7 +369,7 @@ change reseals each space at its next unlock** (`decisions.md`, 2026-11-15).
 
 ### 1.2 Rule 4's way back: the old store file
 
-*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
+*Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record.*
 
 **Changed 2026-11-28 by the owner (opt-in, the UX review §F, 4b; summary):** the old store is deleted at the first
 cold-launch unlock after setup that opens a space with content, not when the reseal verifies, on every install:
@@ -411,7 +419,7 @@ writing the migrated data to a new store file and removing the old store only af
 
 ### 1.3 The coercion gate under phrases
 
-*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
+*Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record.*
 
 Today the user chooses the PIN. Two coercion paths depend on that, and so does an absolute depth number.
 
@@ -928,7 +936,7 @@ VoiceOver stands.
 
 ### 3.1 Starting states
 
-*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
+*Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record.*
 
 **Decided 2026-11-28 by the owner: opt-in, and nobody moves until they act** (the UX review §F, items 1–4b, with gap
 1 as decided the same day, summary; `decisions.md`, 2026-11-28). Nothing is required at the first unlock and nothing
@@ -1172,7 +1180,7 @@ with no "Later" (`decisions.md`, 2026-10-19).
 
 ### 3.3 Migration tests
 
-*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
+*Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record.*
 
 **Added 2026-11-03 at the owner's request.** These tests prove that moving from today's encryption to phrase-derived
 space keys loses nothing, with the lock on and with it off, on mock data. They are register C3's "data survives"
@@ -1321,11 +1329,12 @@ After each step, the space shows exactly what it showed before the step, and the
 
 ### 3.4 The mechanism under the 2026-12-08 constraints
 
-**Open, needs a decision (raised 2026-12-08).** Two candidates meet the summary's 2026-12-08 constraints. Both put
+**Decided 2026-12-09 by the owner: accounts** (summary). Nested keys is kept below as the record. Raised
+2026-12-08: two candidates meet the summary's 2026-12-08 constraints. Both put
 every layer's lock behind one lock screen that checks what is typed as a PIN or a passphrase, with a switch between
 number pad and keyboard always on screen, which also closes gap 2 (summary).
 
-**Nested keys: the keys follow today's nesting.**
+**Nested keys: the keys follow today's nesting.** *Not chosen 2026-12-09.*
 - Each depth has a key, derived one way from the depth above (`K_{d+1} = HKDF(K_d)`). A contact visible through
   depth N is sealed under `K_N`, so every depth that shows it today can read it and no deeper one can; the display
   filter becomes encryption. Decoys keep showing the real layer's contacts.
@@ -1349,7 +1358,7 @@ number pad and keyboard always on screen, which also closes gap 2 (summary).
   - adding a depth rewrites the contacts visible everywhere;
   - it reopens the 2026-10-29 rule "no common pool" (§1.5).
 
-**Accounts: Secure Mode's depths become independent spaces the user actually uses** (raised by the owner).
+**Accounts: Secure Mode's depths become independent spaces the user actually uses** (raised by the owner). **Chosen 2026-12-09.**
 - §1.5 as decided, applied to Secure Mode: each account is a space with its own contacts, pairings and prekeys, and
   no account shows another's. Under duress the user hands over whichever account they choose. §1.5 already accepts
   that "a decoy goes stale unless it is actually used".
@@ -1380,23 +1389,23 @@ firmer figure. Putting the Enclave in every guess would make it about 77 minutes
 execution, not an examiner, and that examiner can enumerate every PIN-locked layer or account, hidden ones
 included. Today's verifiers fall in under a second (Bug 119).
 
-**Conflicts with earlier decisions, each open, needs a decision (found 2026-12-08):**
-1. **"Erase this data" under nested keys** (9b, §5). It deletes "the contacts… you can see right now", and at a decoy
+**Conflicts with earlier decisions (found 2026-12-08).** *2026-12-09: 1, 3 and 6 fall away with nested keys; 2, 4 and 5 stay open, needs a decision.*
+1. ~~**"Erase this data" under nested keys** (9b, §5).~~ *Moot, 2026-12-09.* It deletes "the contacts… you can see right now", and at a decoy
    those include the real layer's shared contacts. Deleting them breaks "the real layer never loses access"; keeping
    them leaves a decoy that still shows contacts after an erase, which no one-layer install does. Today's app
    deletes everything at any depth. Not a conflict under accounts.
 2. **A wrong try** (§1.5, "no typo check"; the erase copy's "there is no wrong try"). A PIN lock needs one, for typos
    and lockout, under both candidates; under accounts, refusing needs a verifier that direct derivation doesn't have.
-3. **A conversion started at a decoy, under nested keys.** The real key sits in a device slot until the real user's
+3. ~~**A conversion started at a decoy, under nested keys.**~~ *Moot, 2026-12-09.* The real key sits in a device slot until the real user's
    next unlock, and by §1.1 an image taken then opens everything for good, even after a rewrap. So switching the real
    layer to a passphrase should reseal the whole store with a fresh chain, not only rewrap its slot.
 4. **Gap 2** (summary) is closed by the always-on switch only if installs nobody touched get the switch too, a UI
    change to "behaves exactly as today" that moves no data.
 5. **Retiring today's store.** With the PIN kept and nothing moving, installs nobody touches keep today's store, its
    code and Bug 119's exposure; the open item becomes whether it is ever retired.
-6. **"Adding a depth shows across images"**, struck 2026-11-02 under spaces, comes back under nested keys.
+6. ~~**"Adding a depth shows across images"**, struck 2026-11-02 under spaces, comes back under nested keys.~~ *Moot, 2026-12-09.*
 
-**Who acts, under the threat model.** Nothing moves, so Secure Mode users, the ones the threat model is about, stay
+**Who acts, under the threat model.** *2026-12-09: the cost of choosing accounts.* Nothing moves, so Secure Mode users, the ones the threat model is about, stay
 on Bug 119's exposure until they pick a passphrase. Under nested keys the real user switches their own lock with no
 loss; under accounts they convert and every decoy starts empty, so fewer will. The passphrase is found only by
 turning the PIN off, which limits who finds it under both.
@@ -1407,8 +1416,8 @@ contact's record, and the legacy Keychain prekeys go in stage 4 (Bug 170).
 
 ## 4. From the local DB key to depth keys
 
-*2026-12-08: the caller sweep below stands under either candidate; the 2026-10-15 depth keys it discusses come
-back in a new form under nested keys (§3.4).*
+*2026-12-08: the caller sweep below stands. 2026-12-09: with accounts, the keys are space keys as §1.5 has them,
+not depth keys.*
 
 **Every caller changes.** Every encrypted field is sealed today under the one hybrid local DB key
 (`createHybridLocalEncryptionKey`, [Key+Manager.swift:438](../../Occulta/Services/Key+Manager.swift)). The
@@ -1481,7 +1490,7 @@ That is how Bugs 75–78 and 80 became silent loss. The reseal's reads must fail
 
 ## 5. Multiple depths
 
-*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
+*Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record.*
 
 **Reading.** "Levels" here means Secure Mode's depths. If selectable security tiers are wanted instead,
 Rule 3 allows only two visible states: lock off and lock on.
@@ -1566,8 +1575,7 @@ more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ agains
       - This adversary has the passcode and can compel Face ID, so it mainly stops weaker attackers.
       - The cheaper alternative is an on-screen Face ID gate with no key behind it. Today the vault key accepts
         the device passcode in place of Face ID ([Key+Manager.swift:653](../../Occulta/Services/Key+Manager.swift)).
-  - *2026-12-08: holds under accounts. Under nested keys a depth's vault needs a depth's key, and whether a
-    vault entry can be shared down like a contact is open (§3.4).*
+  - *2026-12-09: holds; accounts chosen, so each account's vault comes from its own key.*
   - **Decided 2026-10-29 by the owner: 11a, plus the cheaper form of 11b.** The vault key is derived from the
     space key with a vault-only label, so a space's vault is isolated and can be erased on its own. Opening the
     vault asks for Face ID on screen, with no key behind it, as the alternative above describes. No Face ID
@@ -1703,10 +1711,10 @@ back after the old store is deleted, so the riskiest operation runs once and is 
 
 ### 7.2 Stages, for order A
 
-*2026-12-08: stage 6 is superseded, and every stage is re-planned once §3.4 is decided. Under nested keys stages 3–5
-also gain the slot format, the key chain and the one conversion; under accounts they stay close to as written, and
-stage 6 gains the conversion of a Secure Mode install. Stage 7's step 16 guidance changes under both: what a PIN does
-not protect (§3.4), and "hand over your deepest layer" or how to use accounts.*
+*2026-12-08: stage 6 is superseded. 2026-12-09, accounts chosen: stages 3–5 stay close to as written; stage 6 is
+re-planned around the two lock types, the PIN pad and switch, PIN↔passphrase changes, and the conversion of a Secure
+Mode install; stage 7's step 16 guidance says what a PIN does not protect (§3.4) and how to use accounts. Not
+re-estimated.*
 
 | # | Stage | Ships | Weeks |
 |---|---|---|---|
@@ -1767,7 +1775,7 @@ there and aren't repeated here.
      row size, with photos in the one table, before the device run. The write-order test (item 23) and the row size
      (item 29) need no phone: the Simulator runs iOS's own SQLite, and record sizes don't depend on the device
      except for Enclave blobs.
-7. *(2026-12-08: superseded, pending §3.4.)* **The coercion gate** under phrases (§1.3):
+7. *(2026-12-08: superseded; accounts, §3.4.)* **The coercion gate** under phrases (§1.3):
    - 7a: ~~lowering it at a duress depth~~ **Decided:** kept, built identically for every depth and install.
    - 7b: ~~lowering it at the real depth~~ ~~**Decided:** refused while duress depths exist.~~ **Superseded
      2026-10-29:** allowed in every space and on every install, with one warning, the same everywhere.
@@ -1776,7 +1784,7 @@ there and aren't repeated here.
      install's lock-on does.
    - 7d: depths a coercer created. ~~Open~~ **Decided 2026-10-19:** dropped at setup, with the contacts they
      created. **Changed 2026-10-29:** at migration only; after it a coercer-created space is just another space.
-8. *(2026-12-08: superseded with 8a, pending §3.4.)* ~~**Phrase setup seen from a duress depth**, and from a depth with the gate lowered (§3.1).~~ **Decided
+8. *(2026-12-08: superseded with 8a; accounts, §3.4.)* ~~**Phrase setup seen from a duress depth**, and from a depth with the gate lowered (§3.1).~~ **Decided
    2026-10-19:** a decoy's setup is real and the real depth finishes later (8a); a decoy with its lock off migrates
    like an install with no lock (8b). **Changed 2026-10-29:** both kept, but the old store waits until every layer
    has migrated; Rule 2 stands for the migration (§3.1).
@@ -1852,7 +1860,7 @@ there and aren't repeated here.
       the address-book link would survive for anyone holding a space's phrase, even for a contact renamed in Occulta.
     - ~~**Still open, as before**~~ *Stated limits, decided 2026-11-27* (§4): images taken before the migration, and
       older keychain images with the legacy prekey tags (Bug 170, decision 19).
-21. *(2026-12-08: "at migration" becomes "at the conversion", whose moment §3.4 decides.)* **How many noise rows there are, and when they are written** (added 2026-10-30; §1.5, §5). The migration has to
+21. *(2026-12-08: "at migration" becomes "at the conversion" of an install that picks a passphrase, §3.4.)* **How many noise rows there are, and when they are written** (added 2026-10-30; §1.5, §5). The migration has to
     write noise rows, or a table's total shows how many contacts every space holds together: an install with 40
     contacts and no duress space must look like one with 30 visible and 10 hidden. ~~Nothing says how many, whether
     the count is drawn per install, or whether it changes after migration.~~ The prekey dummies had the same question

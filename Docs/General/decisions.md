@@ -2037,8 +2037,8 @@ and 31; `PASSPHRASE_UX_REVIEW.md` §F.
 
 ## Two lock types, and nothing moves, 2026-12-08
 
-**Status:** Decided 2026-12-08 by the owner. Not built. The mechanism is open, needs a decision
-(`PASSPHRASE_ROLLOUT.md` §3.4).
+**Status:** Decided 2026-12-08 by the owner. Not built. The mechanism was open (`PASSPHRASE_ROLLOUT.md` §3.4);
+*decided 2026-12-09: accounts ("Secure Mode becomes accounts, 2026-12-09", below).*
 
 **Context:** The opt-in migration of 2026-11-28 kept producing traces when it started at a decoy: the old store
 beside the new one, and a decoy that empties in front of the coercer who migrated it (rollout §3.1, 2026-12-07).
@@ -2070,3 +2070,35 @@ switch; today's store may never be retired; nested keys brings back "adding a de
 6-digit PIN protects nothing against code execution under decision 16's construction.
 
 **Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4; every affected item is marked where it is.
+
+## Secure Mode becomes accounts, 2026-12-09
+
+**Status:** Decided 2026-12-09 by the owner. Not built. Settles the mechanism left open on 2026-12-08
+(`PASSPHRASE_ROLLOUT.md` §3.4).
+
+**Context:** Two candidates met the 2026-12-08 constraints. Nested keys kept today's decoys, which show the real
+layer's contacts, by deriving each depth's key one way from the depth above. That made every layer only as safe as
+the real layer's lock, let two credentials show their order and a middle decoy count the depths below it, needed key
+slots against decision 2, and conflicted with "Erase this data" at a decoy.
+
+**Decision:** Accounts. Secure Mode's depths become independent spaces (§1.5) the user actually uses: each account
+has its own contacts, pairings and prekeys, its own vault, and its own lock, a PIN or a passphrase, from which its key
+is derived directly. No account shows another's. Under duress the user hands over whichever account they choose.
+There is no account list or switcher: the user switches by locking and typing another credential, and any account
+can create another without keeping a record of it. Decision 2 (direct derivation), 9a/9b and 11a stand.
+
+**Accepted with it:** each account fills only from exchanges made in it; duress is handing over an account, not a
+duress PIN that opens a prepared view; a PIN account is no protection against code execution and can be found by
+trying every PIN; one identity key per install still links accounts through contacts (15b, a stated limit);
+because nothing moves, a Secure Mode install stays on today's store and Bug 119's exposure until the real user
+converts, and converting starts every decoy as an empty account.
+
+**Not chosen:** nested keys (kept in §3.4 as the record).
+
+**Open, needs a decision** (`PASSPHRASE_ROLLOUT.md` §3.4): what a credential that opens nothing does, given a PIN
+needs a wrong try; whether installs nobody touched get the PIN/keyboard switch; whether today's store is ever
+retired; what a passphrase picked at a decoy of an unconverted install does (a lock only, with no encryption, is
+the candidate); what converting a Secure Mode install does with the layers a coercer created (7d); whether a fresh
+2.1.0 install can still activate today's nested Secure Mode.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4.
