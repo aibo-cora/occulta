@@ -2062,5 +2062,11 @@ direct derivation) and accounts (Secure Mode's depths become independent spaces 
 installs stay as today until the real user converts). Also open: whether a fresh 2.1.0 install starts on the new
 store and can still activate today's nested Secure Mode.
 
-**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4; §1.2, §1.3, §3.1, §3.3, §5 and stage 6 are marked
-superseded pending the choice.
+**Found the same day, each open, needs a decision** (`PASSPHRASE_ROLLOUT.md` §3.4): "Erase this data" at a decoy
+under nested keys would delete the real layer's shared contacts or leave them showing; a PIN lock needs a wrong try,
+which §1.5's "no typo check" rules out; a conversion started at a decoy leaves images that open everything, so the
+real layer's switch to a passphrase should reseal; gap 2 closes only if untouched installs get the PIN/keyboard
+switch; today's store may never be retired; nested keys brings back "adding a depth shows across images". A
+6-digit PIN protects nothing against code execution under decision 16's construction.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4; every affected item is marked where it is.
