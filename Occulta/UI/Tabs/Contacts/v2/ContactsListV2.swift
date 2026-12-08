@@ -206,7 +206,7 @@ struct ContactsV2: View {
                                 Label("New contact", systemImage: "person.badge.plus")
                             }
                             Button { self.browsingContacts = true } label: {
-                                Label("Browse contacts", systemImage: "person.crop.rectangle.stack")
+                                Label("Import contact", systemImage: "person.crop.rectangle.stack")
                             }
                             Button { self.importingCardFile = true } label: {
                                 Label("Import card", systemImage: "square.and.arrow.down")
@@ -239,7 +239,9 @@ struct ContactsV2: View {
                 }
             }
             .fileImporter(isPresented: self.$importingCardFile, allowedContentTypes: [.data]) { result in
-                self.loadCardFile(result)
+                guard case .success(let url) = result else { return }
+                self.cardImportData = CardImportData(file: url)
+                self.cardFileError = self.cardImportData == nil
             }
             .alert(IntroCardCopy.notACard.label, isPresented: self.$cardFileError) {
                 Button("OK") { }
@@ -257,6 +259,7 @@ struct ContactsV2: View {
             }
             .navigationDestination(for: String.self) { identifier in
                 Contact.DetailsV2(identifier: identifier, focusCompose: identifier == self.focusComposeFor)
+                    .environment(\.openContact, self.open)
             }
             .navigationDestination(for: UUID.self) { groupID in
                 GroupDetailV3(groupID: groupID)
@@ -289,25 +292,6 @@ struct ContactsV2: View {
         self.path.append(request.identifier)
     }
 
-    /// Reads the picked file, which has to be a card to open the import sheet. A card is a fixed size, so
-    /// anything else is refused without being read.
-    private func loadCardFile(_ result: Result<URL, Error>) {
-        guard case .success(let url) = result else { return }
-
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-
-        guard
-            (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == IntroductionCard.byteCount,
-            let data = try? Data(contentsOf: url),
-            IntroductionCard.recognize(data) != nil
-        else {
-            self.cardFileError = true
-            return
-        }
-        self.cardImportData = CardImportData(data: data)
-    }
-
     private func importPicked(_ contacts: [CNContact]) {
         guard !contacts.isEmpty else { return }
         do {
@@ -324,6 +308,30 @@ struct ContactsV2: View {
 struct CardImportData: Identifiable {
     let id = UUID()
     let data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    /// Reads a picked file, which has to be a card to open the import sheet. A card is a fixed size, so anything
+    /// else is refused without being read.
+    init?(file url: URL) {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+        guard
+            (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == IntroductionCard.byteCount,
+            let data = try? Data(contentsOf: url),
+            IntroductionCard.recognize(data) != nil
+        else { return nil }
+
+        self.data = data
+    }
+}
+
+extension EnvironmentValues {
+    /// Opens a contact's details from the contacts list, as after importing a card from a contact's details.
+    @Entry var openContact: (ContactOpenRequest) -> Void = { _ in }
 }
 
 // MARK: - Contact Row
