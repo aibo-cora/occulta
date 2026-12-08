@@ -1325,8 +1325,9 @@ number pad and keyboard always on screen, which also closes gap 2 (summary).
   to confirm" step to accept any phrase that matches a slot. At the real depth with decoys, today's code refuses to
   turn the PIN off (`deactivatePIN`), so switching it needs a "Change lock" that replaces its slot in one step.
 - **Costs, inherent to the chain:**
-  - everything is only as safe as the real layer's lock (a 6-digit PIN slot falls in about 77 minutes at 4.6 ms per
-    Enclave operation with code execution), so a decoy's lock protects nothing the real layer's doesn't;
+  - everything is only as safe as the real layer's lock, so a decoy's lock protects nothing the real layer's
+    doesn't. A 6-digit PIN is no protection against code execution under either candidate (below, "A PIN against
+    an examiner");
   - two credentials show which depth is shallower;
   - a decoy that isn't the deepest can count the depths below it;
   - contacts created at a decoy sit under the deepest key, readable by shallower decoys;
@@ -1355,6 +1356,14 @@ number pad and keyboard always on screen, which also closes gap 2 (summary).
 - **Open, needs a decision:** what a credential that opens nothing does. §1.5 has a phrase that opens
   nothing open a new, empty space with no typo check; carried over to PINs, a mistyped PIN silently opens an empty
   account, and refusing it needs a verifier, which direct derivation doesn't have.
+
+**A PIN against an examiner, in both.** Decision 16's construction puts the Enclave in no guess: its term is a
+constant, so after one Enclave call on the phone, 10^6 PINs are tried offline through PBKDF2. At the target of about
+1 s on an iPhone 11 that is about 12 days on that phone and far less on a GPU; the count isn't measured yet, so no
+firmer figure. Putting the Enclave in every guess would make it about 77 minutes (4.6 ms each, measured), and decision
+16 rejected that as bespoke crypto (hash-to-curve). Either way a PIN keeps out a person without the phone's code
+execution, not an examiner, and that examiner can enumerate every PIN-locked layer or account, hidden ones
+included. Today's verifiers fall in under a second (Bug 119).
 
 **In both:** nothing account- or depth-specific may live outside the store's one table (Keychain items, user
 defaults, files, caches), or it counts them. Prekeys already qualify: since D9 they are Enclave blobs in the
