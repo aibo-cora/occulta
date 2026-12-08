@@ -1867,7 +1867,7 @@ who wants a classical pairing revokes the contact's key and exchanges again (`bu
 
 ## The passphrase is opt-in, 2026-11-28
 
-**Status:** Decided 2026-11-28 by the owner, one item at a time, in the UX review (`Docs/v2.0.0/PASSPHRASE_UX_REVIEW.md` §F and §G, PR #220). Not built. Reverses decision 10 ("Phrase setup is required at the first unlock after the update", above) and the forced migration of `PASSPHRASE_ROLLOUT.md` §3.1 and §3.2; extends decision 5.
+**Status:** *Superseded 2026-12-08 ("Two lock types, and nothing moves", below): nothing moves, and the offer goes.* Decided 2026-11-28 by the owner, one item at a time, in the UX review (`Docs/v2.0.0/PASSPHRASE_UX_REVIEW.md` §F and §G, PR #220). Not built. Reverses decision 10 ("Phrase setup is required at the first unlock after the update", above) and the forced migration of `PASSPHRASE_ROLLOUT.md` §3.1 and §3.2; extends decision 5.
 
 **Context:** the forced setup held every lock user at a four-step ladder at whatever moment the first unlock came, Secure Mode users with K+1 phrases in one sitting, then deleted the old store, so a phrase forgotten soon after lost that space for good (UX review, finding 1, Critical).
 
@@ -2034,3 +2034,33 @@ press-and-hold reveal; detecting the keyboard layout; "Show new words"; closing 
 
 **Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary, §2.2, §3.1, §3.3, §5, §6 (15a, 15b) and §8, items 8, 24, 30
 and 31; `PASSPHRASE_UX_REVIEW.md` §F.
+
+## Two lock types, and nothing moves, 2026-12-08
+
+**Status:** Decided 2026-12-08 by the owner. Not built. The mechanism is open, needs a decision
+(`PASSPHRASE_ROLLOUT.md` §3.4).
+
+**Context:** The opt-in migration of 2026-11-28 kept producing traces when it started at a decoy: the old store
+beside the new one, and a decoy that empties in front of the coercer who migrated it (rollout §3.1, 2026-12-07).
+Each fix opened another gap, and the legacy space proposed to close both was judged too complex.
+
+**Decision:**
+- Nothing moves at the update or on its own. An install upgraded to 2.1.0 behaves exactly as it does today.
+- Two lock types, both kept: a PIN, a simple way to keep out prying eyes, and a passphrase, which encrypts. The PIN is
+  not retired.
+- The opt-in offer (Migrate Now, Remind me Later, Dismiss) goes. Turning the PIN off offers the passphrase, and the
+  next lock setup lets the user choose a PIN or a passphrase. The passphrase is offered only where no PIN is set.
+- Secure Mode works the same at every depth: turning a layer's PIN off offers the same choice. The real layer never
+  loses access.
+
+**Not chosen:** the 2026-12-07 legacy space (too complex); two modes where switching moves what you see and erases
+the rest (a coerced switch at a decoy destroys the real layer); a passphrase as a gate only, as the whole design (no
+gain over a PIN).
+
+**Open, needs a decision:** the mechanism, between nested keys (keys follow today's nesting; reverses decision 2's
+direct derivation) and accounts (Secure Mode's depths become independent spaces the user uses; existing Secure Mode
+installs stay as today until the real user converts). Also open: whether a fresh 2.1.0 install starts on the new
+store and can still activate today's nested Secure Mode.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4; §1.2, §1.3, §3.1, §3.3, §5 and stage 6 are marked
+superseded pending the choice.

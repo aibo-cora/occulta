@@ -6,6 +6,24 @@ owner went through §8 on 2026-10-19, and again from 2026-10-29 after the brains
 `decisions.md`. Still open: Bug 120, and when today's store is retired, which is decided while planning the release
 after 2.1.0 (below). Waiting on a measurement: the three listed below, each with its outcome decided.
 
+**Decided 2026-12-08 by the owner, which supersedes the opt-in migration of 2026-11-28** (`decisions.md`,
+"Two lock types, and nothing moves, 2026-12-08"). The mechanism is open (§3.4):
+- **Nothing moves** at the update or on its own. An install upgraded to 2.1.0 behaves exactly as it does today.
+- **Two lock types, both kept:** a PIN, a simple way to keep out prying eyes, and a passphrase, which encrypts. The
+  PIN is not retired.
+- **The offer goes** (Migrate Now, Remind me Later, Dismiss). Turning the PIN off offers the passphrase, and the
+  next lock setup lets the user choose a PIN or a passphrase. The passphrase is offered only where no PIN is set.
+- **Secure Mode:** the same at every depth, the real one and the decoys alike: turning a layer's PIN off offers the
+  same choice. **The real layer never loses access.**
+- **Not chosen:** the 2026-12-07 legacy space (too complex); two modes where switching moves what you see and
+  erases the rest (a coerced switch at a decoy destroys the real layer); a passphrase as a gate only, as the whole
+  design (no gain over a PIN).
+- **"Save a copy to Files" is dropped** (§8, 24).
+- **Superseded, pending the choice:** §1.2, §1.3, §1.4's offer, §3.1, §3.2's offer, §3.3, §5 and §7.2's stage 6,
+  and the 2026-12-07 open item.
+- **Still open:** whether a fresh 2.1.0 install starts on the new store (§1.4) and can still activate today's
+  nested Secure Mode.
+
 **Decided 2026-10-19:**
 - 2, direct derivation;
 - 3, the release after 2.0.0;
@@ -138,7 +156,7 @@ after 2.1.0 (below). Waiting on a measurement: the three listed below, each with
 - the two prekey items: superseded by D9, their remainders in Bug 120 (open) and Bug 170's stated limit;
 - also struck: "adding a depth shows across images", gone under spaces since 2026-11-02.
 
-**Decided 2026-11-28 by the owner: the phrase is opt-in** (`Docs/v2.0.0/PASSPHRASE_UX_REVIEW.md` §F and §G, PR #220;
+*Superseded 2026-12-08 (above): nothing moves, and the offer goes.* **Decided 2026-11-28 by the owner: the phrase is opt-in** (`Docs/v2.0.0/PASSPHRASE_UX_REVIEW.md` §F and §G, PR #220;
 `decisions.md`, 2026-11-28). It reverses decision 10 and the forced migration of §3.1 and §3.2, and replaces §F's
 silent move (below):
 - **The offer:** at the first unlock after the update, on an install with a PIN, a short neutral explanation and
@@ -237,9 +255,11 @@ size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the
 - ~~**pairings made on 2.0.1 to 2.0.4**; **the phrase key's creation date**; **one identity key across a person's
   pairings in two spaces**; **what "drop that layer" drops when chosen at a decoy**~~ (raised 2026-11-29). *Decided
   2026-12-03 (above).*
-- **two traces of a migration started at a decoy** (raised 2026-12-07; §3.1): the old store left beside the new one
+- ~~**two traces of a migration started at a decoy** (raised 2026-12-07; §3.1): the old store left beside the new one
   shows it in one image, and the decoy empties in front of the coercer (item 29). A proposal, a migration at a decoy
-  moving the whole store as one legacy space, is in §3.1, not decided.
+  moving the whole store as one legacy space, is in §3.1, not decided.~~ *Superseded 2026-12-08: the legacy space is
+  not chosen, and the migration it belongs to goes with the opt-in; each candidate in §3.4 handles a decoy its own
+  way.*
 
 The three gaps the opt-in raised were decided 2026-11-28 (above). Stage 2's other part, the model sweep for requirement 5, is still to do (§7.2),
 and so is item 24's check against the long-term slot's derivation.
@@ -329,6 +349,8 @@ change reseals each space at its next unlock** (`decisions.md`, 2026-11-15).
 
 ### 1.2 Rule 4's way back: the old store file
 
+*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
+
 **Changed 2026-11-28 by the owner (opt-in, the UX review §F, 4b; summary):** the old store is deleted at the first
 cold-launch unlock after setup that opens a space with content, not when the reseal verifies, on every install:
 nothing moves before an install opts in, so every migration starts from it. No progress record is kept: the only state
@@ -376,6 +398,8 @@ writing the migrated data to a new store file and removing the old store only af
 ~~**Open, needs a decision.**~~ **Decided 2026-10-19, superseded 2026-10-29** (top of this section).
 
 ### 1.3 The coercion gate under phrases
+
+*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
 
 Today the user chooses the PIN. Two coercion paths depend on that, and so does an absolute depth number.
 
@@ -460,6 +484,8 @@ depth's phrase in one sitting. **Decided 2026-10-19 by the owner (7d): dropped a
 
 
 ### 1.4 Installs with no lock
+
+*2026-12-08: the offer is superseded (summary); whether a fresh 2.1.0 install starts on the new store is open again.*
 
 **Changed 2026-11-28 (opt-in, §3.1):** for an install made before 2.1.0, option 1 below: it stays on today's store
 until the lock is turned on, which runs the migration then, to a phrase, with the old store kept until 4b's first
@@ -887,6 +913,8 @@ VoiceOver stands.
 
 ### 3.1 Starting states
 
+*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
+
 **Decided 2026-11-28 by the owner: opt-in, and nobody moves until they act** (the UX review §F, items 1–4b, with gap
 1 as decided the same day, summary; `decisions.md`, 2026-11-28). Nothing is required at the first unlock and nothing
 moves at the update. Each starting state now runs as follows; the table after it is the earlier, forced version, and
@@ -947,7 +975,7 @@ that opens a space with content (4b, §1.2).
     as they are: they open under its phrase if it comes back, and look like noise otherwise. The copy says so.
   - Not chosen: letting a decoy drop itself, which gains nothing and gives a decoy an action toward finishing.
 
-**Open, needs a decision (raised 2026-12-07 by the owner): two traces of a migration started at a decoy.**
+~~**Open, needs a decision (raised 2026-12-07 by the owner): two traces of a migration started at a decoy.**~~ *Superseded 2026-12-08 (§3.4).*
 - **The old store left beside the new one.** Today every install has the old store, so its existence says nothing.
   After 2.1.0, a new store in use with the old store still beside it, for as long as the real user hasn't finished,
   says one thing: the migration started at a layer that isn't the real one, and other layers exist. A PIN-only
@@ -962,7 +990,7 @@ that opens a space with content (4b, §1.2).
   later; under 8a the coercer is the one migrating. A keyless copy was considered and dropped on 2026-11-15 (item 29),
   for a decoy that looked full; it is not reconsidered here, since the proposal below keeps the decoy's view instead.
 
-**Proposed 2026-12-07, not decided: a migration started at a decoy moves the whole store.** It would close both
+~~**Proposed 2026-12-07, not decided: a migration started at a decoy moves the whole store.**~~ *Not chosen 2026-12-08 by the owner: too complex.* It would close both
 traces and replace 4b per layer.
 - **What a decoy's Migrate Now does.** The decoy's phrase is generated, shown and checked as now. Then the whole of
   today's store, every layer's records with their depth stamps, is sealed into the new store as one **legacy space**:
@@ -1055,6 +1083,8 @@ Assuming §1.2: the reseal happens at phrase setup, into a new store.
 
 ### 3.2 Probation and graduation
 
+*2026-12-08: the offer described here is superseded (summary).*
+
 **Superseded 2026-10-29: there is no probation or graduation.** The deletion below runs when the reseal has been
 verified, with the same caveat for tier U's `r_U` and ML-KEM record. *Changed 2026-11-28 (4b, §1.2):* it runs at the
 first cold-launch unlock after setup, every layer migrated or dropped, that opens a space with content. The "use my old PIN" option and the Rule 4
@@ -1126,6 +1156,8 @@ with no "Later" (`decisions.md`, 2026-10-19).
 - A decoy is no different (8a).
 
 ### 3.3 Migration tests
+
+*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
 
 **Added 2026-11-03 at the owner's request.** These tests prove that moving from today's encryption to phrase-derived
 space keys loses nothing, with the lock on and with it off, on mock data. They are register C3's "data survives"
@@ -1272,6 +1304,62 @@ After each step, the space shows exactly what it showed before the step, and the
 
 ---
 
+### 3.4 The mechanism under the 2026-12-08 constraints
+
+**Open, needs a decision (raised 2026-12-08).** Two candidates meet the summary's 2026-12-08 constraints. Both put
+every layer's lock behind one lock screen that checks what is typed as a PIN or a passphrase, with a switch between
+number pad and keyboard always on screen, which also closes gap 2 (summary).
+
+**Nested keys: the keys follow today's nesting.**
+- Each depth has a key, derived one way from the depth above (`K_{d+1} = HKDF(K_d)`). A contact visible through
+  depth N is sealed under `K_N`, so every depth that shows it today can read it and no deeper one can; the display
+  filter becomes encryption. Decoys keep showing the real layer's contacts.
+- Each depth's lock, a PIN or a passphrase, wraps that depth's key in one of 32 slots. This reverses decision 2
+  (§1.1, direct derivation): a depth's key has to come both from the depth above and from its own lock. §1.1's
+  objection applies: an image taken while a key sits in a device slot can still unwrap it after a rewrap.
+- One conversion, the first time any depth picks a passphrase, from any depth alike: today's store is rewritten into
+  the new store under the depth keys, and the old file and today's key are destroyed. Depths whose PIN the converting
+  session doesn't know start in a device slot until their next unlock.
+- After a coercer turns a decoy's PIN off, lock setup checks what is typed against every slot first, as
+  `reEnablePIN` does today, so the real PIN or passphrase routes home. Generated phrases need the "type the words
+  to confirm" step to accept any phrase that matches a slot. At the real depth with decoys, today's code refuses to
+  turn the PIN off (`deactivatePIN`), so switching it needs a "Change lock" that replaces its slot in one step.
+- **Costs, inherent to the chain:**
+  - everything is only as safe as the real layer's lock (a 6-digit PIN slot falls in about 77 minutes at 4.6 ms per
+    Enclave operation with code execution), so a decoy's lock protects nothing the real layer's doesn't;
+  - two credentials show which depth is shallower;
+  - a decoy that isn't the deepest can count the depths below it;
+  - contacts created at a decoy sit under the deepest key, readable by shallower decoys;
+  - adding a depth rewrites the contacts visible everywhere;
+  - it reopens the 2026-10-29 rule "no common pool" (§1.5).
+
+**Accounts: Secure Mode's depths become independent spaces the user actually uses** (raised by the owner).
+- §1.5 as decided, applied to Secure Mode: each account is a space with its own contacts, pairings and prekeys, and
+  no account shows another's. Under duress the user hands over whichever account they choose. §1.5 already accepts
+  that "a decoy goes stale unless it is actually used".
+- Each account's key is derived straight from its PIN or passphrase, so decision 2 stands. Changing an account's
+  lock reseals that account, as 7c's lock-on does.
+- No account list and no switcher: the user switches by locking and typing another credential. Any account can
+  create another and keeps no record of it.
+- A file for another account gets item 24's refusal screen; the right account opens the original from the channel
+  that delivered it.
+- **Gains:** each account is as strong as its own lock; none of nested keys' costs; §1.5 stands as decided.
+- **Costs:** each account has to be filled by exchanges made in it; duress is handing over an account, not a duress
+  PIN that opens a prepared view; one identity key per install still links accounts through contacts (15b, a stated
+  limit).
+- **Existing installs:** one without Secure Mode converts into one account when it chooses a passphrase. One with
+  Secure Mode stays on today's store and nesting until the real user converts from depth 0, and then each decoy
+  starts as an empty account. A coercer who picks a passphrase at a decoy before that gets a lock only, with no
+  encryption, since the decoy can't take the real layer's contacts; an image could show that a passphrase was set
+  but the store never converted. **Open, needs a decision.**
+- **Open, needs a decision:** what a credential that opens nothing does. §1.5 has a phrase that opens
+  nothing open a new, empty space with no typo check; carried over to PINs, a mistyped PIN silently opens an empty
+  account, and refusing it needs a verifier, which direct derivation doesn't have.
+
+**In both:** nothing account- or depth-specific may live outside the store's one table (Keychain items, user
+defaults, files, caches), or it counts them. Prekeys already qualify: since D9 they are Enclave blobs in the
+contact's record, and the legacy Keychain prekeys go in stage 4 (Bug 170).
+
 ## 4. From the local DB key to depth keys
 
 **Every caller changes.** Every encrypted field is sealed today under the one hybrid local DB key
@@ -1344,6 +1432,8 @@ That is how Bugs 75–78 and 80 became silent loss. The reseal's reads must fail
 ---
 
 ## 5. Multiple depths
+
+*Superseded 2026-12-08, pending the choice of mechanism (§3.4); kept as the record.*
 
 **Reading.** "Levels" here means Secure Mode's depths. If selectable security tiers are wanted instead,
 Rule 3 allows only two visible states: lock off and lock on.
@@ -1560,6 +1650,8 @@ back after the old store is deleted, so the riskiest operation runs once and is 
   separate releases, a failure points at one of them (`decisions.md`, 2026-10-19).
 
 ### 7.2 Stages, for order A
+
+*2026-12-08: stage 6 is superseded, and the stages are re-planned once §3.4 is decided.*
 
 | # | Stage | Ships | Weeks |
 |---|---|---|---|
