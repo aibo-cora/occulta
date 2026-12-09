@@ -2087,7 +2087,8 @@ is derived directly. No account shows another's. Under duress the user hands ove
 There is no account list or switcher: the user switches by locking and typing another credential, and any account
 can create another without keeping a record of it. Decision 2 (direct derivation), 9a/9b and 11a stand.
 
-**Accepted with it:** each account fills only from exchanges made in it; duress is handing over an account, not a
+**Accepted with it:** each account fills only by being used (exchanges made in it, or contacts added by hand with no
+pairing); duress is handing over an account, not a
 duress PIN that opens a prepared view; a PIN account is no protection against code execution and can be found by
 trying every PIN; one identity key per install still links accounts through contacts (15b, a stated limit);
 because nothing moves, a Secure Mode install stays on today's store and Bug 119's exposure until the real user
@@ -2102,3 +2103,38 @@ the candidate); what converting a Secure Mode install does with the layers a coe
 2.1.0 install can still activate today's nested Secure Mode.
 
 **Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4.
+
+## A credential that opens no account is refused, 2026-12-09
+
+**Status:** Decided 2026-12-09 by the owner. Not built. Settles conflict 2 of `PASSPHRASE_ROLLOUT.md` §3.4 and
+reverses two rules of 2026-10-29.
+
+**Context:** Under §1.5, a valid phrase that opened nothing opened a new, empty space. So anyone could type 7 list
+words of their own choosing and get an account under them: generation was a default, not a guarantee, and people
+pick memorable sequences that a guesser built on human choices finds early. The same rule meant a mistyped PIN
+silently opened an empty account, with no wrong try and no lockout.
+
+**Decision:**
+- A PIN or a passphrase whose key opens no manifest row (rollout §8, item 28) is refused, with the same message and
+  wait on every install. Wrong tries get today's escalating waits, from one attempt counter for the whole install. No
+  erase after wrong tries, which a coercer could trigger.
+- Accounts are created only from inside an account, through "Add another space", which generates the phrase. Typed
+  words never become an account.
+- Erase keeps the account's manifest row, so the account's credential still opens it.
+- A short list of common PINs is refused at setup (repeated and sequential digits, likely years and the like), as iOS
+  does for its passcode. It is against guessing at the lock screen, not against code execution, which tries every PIN.
+- Guidance recommends no pattern of lock types across accounts, and says whichever account you would hand over needs a
+  credential you can produce under stress.
+
+**Reversed:** "A valid phrase that decrypts nothing is a new, empty space" and "No typo check" (2026-10-29), and the
+erase copy's "there is no wrong try" (2026-12-03). Still no checksum and no retype.
+
+**Not chosen:** user-chosen passphrases (the app can't tell a decoy account from the real one, so the weakness would
+reach the real account); a strength check on typed phrases (strength belongs to how a phrase was chosen, and an
+attacker's guessing model beats any check on the phone); a checksum word (rejected 2026-10-29, and no help for PINs).
+
+**Why it costs nothing in deniability:** a random credential is refused on every install, as it used to open an
+empty space on every install; manifest rows look like noise rows, so nothing counts accounts; testing a guess against
+a manifest row is the same test as opening any row, so an offline attacker gains nothing.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary, §1.5 and §3.4.

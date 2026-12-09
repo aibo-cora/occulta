@@ -9,10 +9,30 @@ after 2.1.0 (below). Waiting on a measurement: the three listed below, each with
 **Decided 2026-12-09 by the owner: accounts** (`decisions.md`, "Secure Mode becomes accounts, 2026-12-09"; §3.4).
 Secure Mode's depths become independent spaces the user actually uses, each with its own contacts and its own lock,
 a PIN or a passphrase. Nested keys is not chosen. Decision 2 (direct derivation, §1.1) stands, and so do 9a/9b and
-11a. §3.4's conflicts 1, 3 and 6 belonged to nested keys and fall away. Still open, needs a decision: conflict 2
-(a wrong try), 4 (gap 2 on untouched installs), 5 (retiring today's store), and §3.4's three accounts items (a
+11a. §3.4's conflicts 1, 3 and 6 belonged to nested keys and fall away. ~~Still open, needs a decision: conflict 2
+(a wrong try),~~ *conflict 2 decided the same day (below).* Still open, needs a decision: conflict 4 (gap 2 on untouched installs), 5 (retiring today's store), and §3.4's three accounts items (a
 passphrase at a decoy of an unconverted install, what converting a Secure Mode install does with the layers a
 coercer created, and whether a fresh 2.1.0 install can still activate today's nested Secure Mode).
+
+**Decided 2026-12-09 by the owner: a credential that opens no account is refused** (`decisions.md`, "A credential
+that opens no account is refused, 2026-12-09"; §3.4 conflict 2):
+- **Refused:** a PIN or a passphrase whose key opens no manifest row (item 28), with the same message and wait on
+  every install. A wrong try is now a wrong try, with today's escalating waits, from one attempt counter for the whole
+  install.
+- **Accounts are created only from inside an account,** through "Add another space", which generates the phrase.
+  Typed words never become an account, so a passphrase is always generated, as decision 12 meant.
+- **Reversed:** §1.5's "a valid phrase that decrypts nothing is a new, empty space" and "no typo check" (2026-10-29),
+  and the erase copy's "there is no wrong try". Erase keeps the account's manifest row, so "Your phrase will still
+  open Occulta" holds.
+- **Not chosen:** user-chosen passphrases, which would put the same weakness on the real account, since the app
+  can't tell accounts apart; a strength check on typed phrases, since strength is a property of how a phrase was
+  chosen and an attacker's guessing model beats any check on the phone; a checksum word (rejected 2026-10-29, and it
+  does nothing for PINs).
+- **Added:** a short list of common PINs refused at setup (123456, 000000, repeated and sequential digits, likely
+  years), as iOS does for its passcode. It is against guessing at the lock screen; it does nothing against code
+  execution, which tries every PIN.
+- **Guidance** (stage 7, step 16) recommends no pattern of lock types across accounts, and says that whichever
+  account you would hand over needs a credential you can produce under stress.
 
 **Decided 2026-12-08 by the owner, which supersedes the opt-in migration of 2026-11-28** (`decisions.md`,
 "Two lock types, and nothing moves, 2026-12-08"). The mechanism was open (§3.4) *(decided 2026-12-09: accounts,
@@ -66,7 +86,8 @@ above)*:
 - 18, downgrade after migration is not supported, and the release notes say so *(2026-11-28: the loss is accepted,
   and the TestFlight notes say so too)*;
 - 19, Bug 170's leftovers stay in Bug 170;
-- no typo check: no checksum and no retype before the first write (§1.5);
+- ~~no typo check: no checksum and no retype before the first write (§1.5);~~ *reversed 2026-12-09: a credential that
+  opens no account is refused (above); still no checksum and no retype;*
 - a bundle for a contact in another space is handled exactly like a corrupt file (§1.5);
 - 24, that screen says "The contact who sent this message was deleted or cannot be found", the same message as
   for a deleted contact, and today's app refuses a hidden contact's bundle the same way (decided 2026-10-31, not
@@ -120,7 +141,8 @@ above)*:
 - 29, one larger fixed row size for every small record, set from the largest contact or photo with headroom, with
   no per-field padding inside a sealed record, limits on growing fields and a cap on retired keys;
 - photos move into that one table, so its noise covers them; vault entries keep their own table (§1.5);
-- 28, a manifest row per space, checked at unlock; a whole-space rollback stays undetected;
+- 28, a manifest row per space, checked at unlock; a whole-space rollback stays undetected *(2026-12-09: also what
+  tells an account from a wrong credential, above)*;
 - 31, Bugs 227, 222, 223 and 211 fixed in 2.0.2 and kept; Bug 234 a space row in stage 5; Bug 214 the
   data-protection entitlement in stage 0;
 - §1.1, a later derivation change reseals each space at its next unlock, deriving both ways for a stated window;
@@ -541,7 +563,8 @@ replaces the 2026-10-15 storage design (header slots with a canary, the chain, t
 Decision 1 is closed by it.
 
 - **A space is a key plus whatever rows decrypt under it.** No shared keys, no pointers between spaces, no depth
-  numbers. A valid phrase that decrypts nothing is a new, empty space.
+  numbers. ~~A valid phrase that decrypts nothing is a new, empty space.~~ *2026-12-09: refused instead; new spaces come
+  only from "Add another space" (summary).*
 - **Phrases are generated by the app, 7 words, never chosen** (decision 12).
 - **An empty duress space is acceptable.** The cover story is "I deleted everything", which needs deletion to
   look the same as another space's rows and as noise (below).
@@ -613,7 +636,8 @@ Decision 1 is closed by it.
 - **Cost accepted:** a decoy goes stale unless it is actually used. Nothing copies the real space's changes into
   it.
 
-- *(2026-12-08: a PIN lock needs a wrong try, for typos and lockout; open, §3.4 conflict 2.)* **No typo check: no checksum in the phrase, no retype before the first write** (decided 2026-10-29, item H of the
+- *(2026-12-08: a PIN lock needs a wrong try, for typos and lockout. Reversed 2026-12-09: a credential that opens no
+  manifest row is refused, summary.)* **No typo check: no checksum in the phrase, no retype before the first write** (decided 2026-10-29, item H of the
   brainstorm dropped). A mistyped phrase opens an empty space, and the app can't tell it from a new one. Anything
   written there is reachable only by typing the same typo again. Phrase strength stays 7 words, 90.5 bits.
 
@@ -961,7 +985,8 @@ that opens a space with content (4b, §1.2).
   further spaces come from "add a space" (UX review finding 7). An install made on 2.1.0 has no PIN path.
   *2026-12-03:* "Add another space" in Settings → Security, on every install with the lock on, in every space. It runs
   the first setup's flow (generate, show under §2.2's capture rule, ladder, write with the space's manifest row). Its
-  copy says a made-up phrase typed at the lock screen opens an empty space, which is not a protected one, and asks for
+  copy says a made-up phrase typed at the lock screen opens an empty space, which is not a protected one *(2026-12-09:
+  dropped; such a phrase is refused, and this entry is the only way to make an account)*, and asks for
   a contact or note in the new space (P15); a contact can be added by hand in a fresh space, with no pairing. The entry
   says only that the feature exists; its writes are within Bug 120 (§5).
 - **What this shows.** Until an install acts, its files and Settings are what they are today, the same with or without
@@ -1369,7 +1394,8 @@ number pad and keyboard always on screen, which also closes gap 2 (summary).
 - A file for another account gets item 24's refusal screen; the right account opens the original from the channel
   that delivered it.
 - **Gains:** each account is as strong as its own lock; none of nested keys' costs; §1.5 stands as decided.
-- **Costs:** each account has to be filled by exchanges made in it; duress is handing over an account, not a duress
+- **Costs:** each account has to be filled by using it, through exchanges made in it or contacts added by hand with
+  no pairing ("Add another space", 2026-12-03); duress is handing over an account, not a duress
   PIN that opens a prepared view; one identity key per install still links accounts through contacts (15b, a stated
   limit).
 - **Existing installs:** one without Secure Mode converts into one account when it chooses a passphrase. One with
@@ -1377,9 +1403,12 @@ number pad and keyboard always on screen, which also closes gap 2 (summary).
   starts as an empty account. A coercer who picks a passphrase at a decoy before that gets a lock only, with no
   encryption, since the decoy can't take the real layer's contacts; an image could show that a passphrase was set
   but the store never converted. **Open, needs a decision.**
-- **Open, needs a decision:** what a credential that opens nothing does. §1.5 has a phrase that opens
+- ~~**Open, needs a decision:** what a credential that opens nothing does. §1.5 has a phrase that opens
   nothing open a new, empty space with no typo check; carried over to PINs, a mistyped PIN silently opens an empty
-  account, and refusing it needs a verifier, which direct derivation doesn't have.
+  account, and refusing it needs a verifier, which direct derivation doesn't have.~~ **Decided 2026-12-09:** refused
+  when it opens no manifest row (item 28), which needs no verifier; accounts are created only from inside (summary).
+  Found the same day: under the old rule anyone could type 7 words of their choosing and get an account, so
+  generation was a default, not a guarantee.
 
 **A PIN against an examiner, in both.** Decision 16's construction puts the Enclave in no guess: its term is a
 constant, so after one Enclave call on the phone, 10^6 PINs are tried offline through PBKDF2. At the target of about
@@ -1396,6 +1425,7 @@ included. Today's verifiers fall in under a second (Bug 119).
    deletes everything at any depth. Not a conflict under accounts.
 2. **A wrong try** (§1.5, "no typo check"; the erase copy's "there is no wrong try"). A PIN lock needs one, for typos
    and lockout, under both candidates; under accounts, refusing needs a verifier that direct derivation doesn't have.
+   **Decided 2026-12-09:** the manifest row is the check (summary).
 3. ~~**A conversion started at a decoy, under nested keys.**~~ *Moot, 2026-12-09.* The real key sits in a device slot until the real user's
    next unlock, and by §1.1 an image taken then opens everything for good, even after a rewrap. So switching the real
    layer to a passphrase should reseal the whole store with a fresh chain, not only rewrap its slot.
@@ -1516,7 +1546,8 @@ Rule 3 allows only two visible states: lock off and lock on.
     what can be seen: "Deletes the contacts, vault and messages you can see right now. Keys that belong to this iPhone
     stay on it; resetting the iPhone removes them. Your phrase will still open Occulta." The last sentence is left
     out on an install with no lock, which the screen already shows. The empty state follows, with one line pointing to
-    the iPhone's own reset. No erase after a number of wrong tries: there is no wrong try. The same words in every
+    the iPhone's own reset. No erase after a number of wrong tries: there is no wrong try *(2026-12-09: there is now;
+    still no erase after wrong tries, which a coercer could trigger; erase keeps the manifest row)*. The same words in every
     space.
   - The text below is the 2026-10-19 decision (9a, 9b; the chain it relied on is gone).
 - **Removing a depth (earlier design).** The 2026-10-15 design doesn't cover this. **Decided 2026-10-19 by the owner (9a, 9b;
