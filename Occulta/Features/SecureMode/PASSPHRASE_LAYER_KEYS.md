@@ -241,6 +241,9 @@ spaceKey = HKDF-SHA256(IKM: s ‖ e, salt: SE_priv's public key x963, info: a fi
   HKDF. Unlock costs the same time whatever was typed, so timing doesn't show the lock type.
 - **The tag keeps the types apart.** No PIN can derive the same key as a phrase or as no lock, since the tag is part of
   the PBKDF2 input. The encoding is fixed per tag, so no two inputs of different types or lengths collide.
+  Today's lengths (0, 6 and 14 bytes) already differ, so the tag is not needed for them; it is kept (confirmed by the
+  owner 2026-12-09) so that a later change, such as a variable-length PIN, another phrase length or a new credential
+  type, can't bring a collision back. It is never stored and costs nothing.
 - **A typed value, not a `String`.**
   - The phrase's input is its word indices, as decided (`PASSPHRASE_ROLLOUT.md` §1.5), so case, Unicode and the
     hyphenated words never reach the derivation. Parsing text inside the derivation would put a parsing bug in the key.
