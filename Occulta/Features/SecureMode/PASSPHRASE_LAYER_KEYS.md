@@ -233,6 +233,7 @@ input    = tag ‖ values                 tag: one byte, 0x01 PIN, 0x02 phrase, 
                                          values: PIN digits one byte each; phrase indices two bytes each, big-endian
 s        = PBKDF2-HMAC-SHA256(input, salt, count)       one salt per install, one count for every tag
 e        = ECDH(SE_priv, P)                             one Enclave call; SE_priv a blob in the app container (15a)
+           ‖ r_U                                         the tier U Keychain secret, reused (below)
            ‖ the Enclave ML-KEM shared secret on iOS 26+
 spaceKey = HKDF-SHA256(IKM: s ‖ e, salt: SE_priv's public key x963, info: a fixed space-key label)
 ```
@@ -258,14 +259,40 @@ spaceKey = HKDF-SHA256(IKM: s ‖ e, salt: SE_priv's public key x963, info: a fi
   Enclave broken (§4). A PIN: 10⁶ values, which code execution on the phone tries offline after one Enclave call
   (decision 16), so a PIN guards against guessing at the lock screen, where the wrong-try lockout applies, and not
   against an examiner. No lock: nothing beyond the device binding, as decided 2026-10-19.
+- **The PIN is part of the key on the new store.** Today's PIN is a check only: it is compared against verifiers, the
+  data sits under device keys whatever the PIN, and code execution cracks the verifiers in under a second (Bug 119).
+  On the new store a PIN account's rows decrypt only with a key derived from the PIN, so code execution has to try up to
+  10⁶ PINs through PBKDF2, about 12 days at the phone's speed at the 1 s target and far less on a GPU. This applies to
+  installs on the new store: a fresh 2.1.0 install that sets a PIN (its space resealed under the PIN-derived key, as
+  lock-on reseals, 7c) and every account created with a PIN. An upgraded install nobody touched keeps today's check-only
+  PIN, since nothing moves.
+- **Against a quantum attacker.** A passphrase account holds on its own: PBKDF2, HKDF and AES-GCM are symmetric, Grover
+  at best halves the 90.5 bits, and each Grover step would have to run the whole PBKDF2 inside the machine, one after
+  another. The device term `ECDH(SE_priv, P)` does not hold: from Q a quantum computer gets `SE_priv`. On iOS 26+ the
+  ML-KEM term keeps the device binding; below 26, `r_U` does, for anyone without the Keychain. A PIN or no-lock account
+  relies on that, since its own input is only 10⁶ values or none.
 - **Pinned by test vectors:** a fixed salt, a software stand-in for the Enclave key, and one vector per tag, as
   §1.6's binding is pinned (rollout), so a change to the encoding or the count shows as a broken vector. These are
   at-rest keys, not wire format, so they stay out of `InteropVectors.json`.
-- **Open, needs a decision: the Keychain tier secret.** Today's Enclave-bound keys mix in a Keychain secret per access
-  tier as well as the Enclave and ML-KEM terms (`Manager.Key.enclaveBoundKey(_:)`), and §1 above says the space keys
-  "can take that term as it is". 15a was reversed on 2026-12-03 so that nothing of the store's keys outlives the app,
-  and a Keychain item does outlive it. Either the space key leaves the tier secret out, or it keeps it and that is
-  stated as what outlives the app.
+- **The Keychain tier secret: kept, decided 2026-12-09 by the owner.** The space key takes today's Enclave-bound term
+  as it is (`Manager.Key.enclaveBoundKey(_:)`): the Enclave ECDH against P, the tier U secret `r_U` (the existing
+  `local.db.random.key.occulta` item) and, on iOS 26+, the Enclave ML-KEM secret, on every iOS version, as Bug 171's D1
+  did for today's keys.
+  - **Why:** below iOS 26 it keeps PIN and no-lock accounts out of reach of a future quantum attacker who holds the
+    app's files but not the Keychain. The cost is one more input to an existing call.
+  - **`r_U` is reused, never created for an account or for the new store.** It exists on every 2.0.x install, and a
+    fresh install creates it at first launch, so the Keychain gains nothing at an opt-in or an account's creation, and
+    the item dates only the install, whose existence is out of scope. 15c is amended: `r_U` is not retired at the
+    conversion. Erase leaves it, as an install-wide key (9b).
+  - **Its loss is the loss of every space**, as today it is the loss of today's store: a missing `r_U` is a loud
+    failure, never recreated by a read (Bug 171).
+- **The Enclave blob carries Q in the clear.** A CryptoKit Secure Enclave `dataRepresentation` holds its public key's X
+  and Y coordinates in plain bytes: seen 2026-12-09 on a Mac (a 284-byte blob), not yet checked on an iPhone. So anyone
+  with the app's files has Q without the Enclave, which is why the device term alone doesn't hold below iOS 26 and why
+  `r_U` is kept.
+- **Excluded from backups:** the new store, its `-wal` and the Enclave blob, as today's stores are
+  (`isExcludedFromBackup`, `SecureMode+LayerStoreBackend.swift`). A backup holding them would hand over Q and the rows
+  without the Keychain's device-only items.
 - **The PBKDF2 count** is still set by the device run on the spare iPhone 11 (decision 6, rollout §1.5); it is one
   number for every tag.
 

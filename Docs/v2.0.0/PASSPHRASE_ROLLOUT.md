@@ -37,7 +37,11 @@ that opens no account is refused, 2026-12-09"; §3.4 conflict 2):
 **Decided 2026-12-09 by the owner: one derivation for every lock type** (`decisions.md`, "One derivation for every
 lock type, 2026-12-09"; spec §1.1). One function takes a typed credential, a PIN's digits, a phrase's word indices or
 none, tags it, and runs the same PBKDF2, Enclave term and HKDF for all three, so unlock time doesn't show the lock
-type. Open, needs a decision: whether the space key keeps the Keychain tier secret, which outlives the app.
+type. ~~Open, needs a decision: whether the space key keeps the Keychain tier secret, which outlives the app.~~
+*Decided 2026-12-09: kept.* The space key takes today's Enclave-bound term as it is, `r_U` included, on every iOS
+version; `r_U` is reused, never created for an account or the new store, and 15c no longer retires it. A PIN is part
+of the key on the new store, not only a check. The new store and its Enclave blob are excluded from backups, since the
+blob holds its public key in the clear (spec §1.1).
 
 **Decided 2026-12-08 by the owner, which supersedes the opt-in migration of 2026-11-28** (`decisions.md`,
 "Two lock types, and nothing moves, 2026-12-08"). The mechanism was open (§3.4) *(decided 2026-12-09: accounts,
@@ -1681,7 +1685,8 @@ more than ECDH. Keeping that property would need ML-KEM, which is iOS 26+ agains
       pairing's own hash on screen in place of the identity hash; dropping the identity key from the exchange; an
       identity key per space, held in that space's rows, which would cover only pairings made after it and touch every
       use of the key, so not before 2.1.0 ships.
-  - **15c.** The keys graduation retires aren't moved first.
+  - **15c.** The keys graduation retires aren't moved first. *(2026-12-09: except `r_U`, the local DB key's random
+    component, which stays: the space keys use it, spec §1.1.)*
   - **15d.** Erase All Data deletes the share staging key, which stays a keychain item. This doesn't depend on the
     passphrase work. Built and merged 2026-10-19 (PR #118, with #119), so it ships in 2.0.0.
 

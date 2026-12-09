@@ -1300,6 +1300,8 @@ the share staging key.
 - **15c.** The keys graduation retires (the local DB key and its random component, which is shared with other
   tier U keys since Bug 171's fix, 2026-10-24; the Secure Mode PIN key; the
   vault key) aren't moved first. *(There is no graduation since 2026-10-29; they go at 4b's unlock, 2026-11-28.)*
+  *(2026-12-09: the random component, `r_U`, stays; the space keys use it. "One derivation for every lock type,
+  2026-12-09".)*
 - **15d.** Erase All Data deletes the share staging key, which stays a keychain item.
 
 **Why:**
@@ -2156,8 +2158,21 @@ bytes be overwritten after use. Unlock and "Add another space" use the same call
 **Not chosen:** a `String` argument, which would parse words back into indices inside the derivation and guess the
 type from the characters.
 
-**Open, needs a decision:** whether the space key keeps the Keychain tier secret that today's Enclave-bound keys mix
-in. 15a's reversal (2026-12-03) keeps the store's keys from outliving the app, and a Keychain item outlives it.
+~~**Open, needs a decision:** whether the space key keeps the Keychain tier secret that today's Enclave-bound keys mix
+in. 15a's reversal (2026-12-03) keeps the store's keys from outliving the app, and a Keychain item outlives it.~~
+**Decided the same day by the owner: kept.** The space key takes today's Enclave-bound term as it is: the Enclave ECDH
+against P, the tier U secret `r_U` and, on iOS 26+, the Enclave ML-KEM secret, on every iOS version (as Bug 171's D1).
+- *Why:* a CryptoKit Enclave blob holds its public key Q in the clear (seen on a Mac, 284 bytes; not yet checked on an
+  iPhone), so anyone with the app's files has Q, and a future quantum computer gets the device term from it. Below iOS
+  26, `r_U`, in the Keychain, keeps PIN and no-lock accounts out of that attacker's reach when they lack the Keychain.
+  A passphrase account holds without it: everything under it is symmetric. The cost is one input to an existing call.
+- *`r_U` is reused,* never created for an account or for the new store: every install has it from first launch, so it
+  dates only the install. 15c is amended so it is not retired at the conversion. Its loss is the loss of every space,
+  as it is today's store's.
+- *Backups:* the new store, its `-wal` and the Enclave blob are excluded, as today's stores are.
+- *The PIN is part of the key* on the new store, not only a check: code execution has to try up to 10⁶ PINs through
+  PBKDF2, where today it cracks the verifiers in under a second. An upgraded install nobody touched keeps the check-only
+  PIN.
 
 **Also fixed in the spec:** §1's code block still showed the Enclave term as `ECDH(SE_priv, Q)` with `Q = s·G`, which
 gives no device binding (Bug 171); it is marked superseded by `ECDH(SE_priv, P)`, as decided 2026-10-29.
