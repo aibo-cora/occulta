@@ -2138,3 +2138,26 @@ empty space on every install; manifest rows look like noise rows, so nothing cou
 a manifest row is the same test as opening any row, so an offline attacker gains nothing.
 
 **Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary, §1.5 and §3.4.
+
+## One derivation for every lock type, 2026-12-09
+
+**Status:** Decided 2026-12-09 by the owner. Not built. Written into `PASSPHRASE_LAYER_KEYS.md` §1.1.
+
+**Context:** Under accounts an account's lock is a PIN or a passphrase, and an install with no lock uses no credential.
+The spec had a derivation only for phrases.
+
+**Decision:** One function, `deriveSpaceKey(for: Credential)`, where `Credential` is a PIN's digits, a phrase's word
+indices, or none. Its input is a one-byte type tag followed by the values in a fixed encoding, so no two types
+collide. Every type goes through the same salt, the same PBKDF2 count, the same `ECDH(SE_priv, P)` term with the
+ML-KEM secret on iOS 26+, and the same HKDF, so unlock time doesn't show the lock type. The lock screen passes the
+type it knows from the number pad or keyboard; nothing is parsed from a `String`, which also lets the credential's
+bytes be overwritten after use. Unlock and "Add another space" use the same call. A test vector per type pins it.
+
+**Not chosen:** a `String` argument, which would parse words back into indices inside the derivation and guess the
+type from the characters.
+
+**Open, needs a decision:** whether the space key keeps the Keychain tier secret that today's Enclave-bound keys mix
+in. 15a's reversal (2026-12-03) keeps the store's keys from outliving the app, and a Keychain item outlives it.
+
+**Also fixed in the spec:** §1's code block still showed the Enclave term as `ECDH(SE_priv, Q)` with `Q = s·G`, which
+gives no device binding (Bug 171); it is marked superseded by `ECDH(SE_priv, P)`, as decided 2026-10-29.

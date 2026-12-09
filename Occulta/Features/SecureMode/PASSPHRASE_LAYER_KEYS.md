@@ -134,7 +134,9 @@ works the way LUKS/VeraCrypt volumes do: derive `layerKey_D` and attempt to open
 canary (or the depth's own header record); success means the phrase was right, failure means it wasn't.
 **Superseded 2026-10-29: there is no canary and no header.** Any generated phrase derives a key. A phrase that
 decrypts nothing opens a new, empty space, and a typo can't be told from one. The phrase is not checked
-(decided: no checksum, no retype).
+(decided: no checksum, no retype). *2026-12-09: reversed in part. The account's manifest row (rollout §8, item 28) is the check:
+a credential that opens no manifest row is refused, and accounts are created only from inside an account (§1.1). Still
+no separate verifier, no checksum and no retype.*
 This also removes the current design's dependency on lockout/rate-limiting *for security* — with ~78–90
 bits of entropy behind a slow KDF, offline brute force is infeasible even with unlimited attempts and no
 rate limit at all. (Lockout can still exist for UX/anti-shoulder-surfing reasons; it stops being the
@@ -206,6 +208,63 @@ layerKey_D = HKDF-SHA256(IKM: s ‖ ECDH(SE_priv, Q), …) — one Enclave key p
 *2026-12-03 (rollout §6, 15a, reversed; `decisions.md`, 2026-12-03):* `SE_priv` is a CryptoKit Enclave blob in the
 app container beside the store, not a keychain item, created with the store. It opens only the store and goes with
 it, so nothing of it outlives the app to date the opt-in.
+
+*2026-12-09: the Enclave term in the block above is superseded. It is `ECDH(SE_priv, P)` with P the compiled-in point,
+as decided 2026-10-29 (D2) and as the next section writes it; `Q = s·G` gives no device binding (Bug 171).*
+
+### 1.1 One derivation for every lock type (decided 2026-12-09)
+
+**Decided 2026-12-09 by the owner** (`Docs/General/decisions.md`, "One derivation for every lock type, 2026-12-09").
+Under accounts (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §3.4), an account's lock is a PIN or a passphrase, and an install
+with no lock uses no credential. One function derives every space key:
+
+```swift
+enum Credential {
+    case pin([UInt8])        // the digits as typed, each 0–9
+    case phrase([UInt16])    // the word-list indices of the 7 words
+    case none                // an install with no lock
+}
+
+func deriveSpaceKey(for credential: Credential) throws -> SymmetricKey
+```
+
+```
+input    = tag ‖ values                 tag: one byte, 0x01 PIN, 0x02 phrase, 0x00 none
+                                         values: PIN digits one byte each; phrase indices two bytes each, big-endian
+s        = PBKDF2-HMAC-SHA256(input, salt, count)       one salt per install, one count for every tag
+e        = ECDH(SE_priv, P)                             one Enclave call; SE_priv a blob in the app container (15a)
+           ‖ the Enclave ML-KEM shared secret on iOS 26+
+spaceKey = HKDF-SHA256(IKM: s ‖ e, salt: SE_priv's public key x963, info: a fixed space-key label)
+```
+
+- **Every lock type takes the same path:** the same salt, the same PBKDF2 count, the same Enclave call and the same
+  HKDF. Unlock costs the same time whatever was typed, so timing doesn't show the lock type.
+- **The tag keeps the types apart.** No PIN can derive the same key as a phrase or as no lock, since the tag is part of
+  the PBKDF2 input. The encoding is fixed per tag, so no two inputs of different types or lengths collide.
+- **A typed value, not a `String`.**
+  - The phrase's input is its word indices, as decided (`PASSPHRASE_ROLLOUT.md` §1.5), so case, Unicode and the
+    hyphenated words never reach the derivation. Parsing text inside the derivation would put a parsing bug in the key.
+  - The lock screen knows whether the number pad or the keyboard was used and passes that as the case; the function
+    never guesses the type from the characters.
+  - A byte array can be overwritten after use; a Swift `String` can't be cleared and is copied freely. Best effort,
+    but better than today's PIN path, which takes a `String` (`Manager.Security.verify(_:)`).
+- **Unlock and account creation use the same call.** "Add another space" derives the new account's key from its
+  generated phrase through it; the lock screen derives a key and opens the account whose manifest row decrypts, and
+  refuses the credential when none does (rollout, 2026-12-09).
+- **Strength is the input's, not the function's.** A phrase: about 90.5 bits through PBKDF2, sized to hold with the
+  Enclave broken (§4). A PIN: 10⁶ values, which code execution on the phone tries offline after one Enclave call
+  (decision 16), so a PIN guards against guessing at the lock screen, where the wrong-try lockout applies, and not
+  against an examiner. No lock: nothing beyond the device binding, as decided 2026-10-19.
+- **Pinned by test vectors:** a fixed salt, a software stand-in for the Enclave key, and one vector per tag, as
+  §1.6's binding is pinned (rollout), so a change to the encoding or the count shows as a broken vector. These are
+  at-rest keys, not wire format, so they stay out of `InteropVectors.json`.
+- **Open, needs a decision: the Keychain tier secret.** Today's Enclave-bound keys mix in a Keychain secret per access
+  tier as well as the Enclave and ML-KEM terms (`Manager.Key.enclaveBoundKey(_:)`), and §1 above says the space keys
+  "can take that term as it is". 15a was reversed on 2026-12-03 so that nothing of the store's keys outlives the app,
+  and a Keychain item does outlive it. Either the space key leaves the tier secret out, or it keeps it and that is
+  stated as what outlives the app.
+- **The PBKDF2 count** is still set by the device run on the spare iPhone 11 (decision 6, rollout §1.5); it is one
+  number for every tag.
 
 Each attempt is one PBKDF2 run and one Enclave call, then a trial open of the 32 header slots (§2,
 2026-10-15), which is cheap. *(Superseded 2026-10-29: no header slots. The KDF input is the phrase's word
