@@ -2131,6 +2131,13 @@ silently opened an empty account, with no wrong try and no lockout.
 **Reversed:** "A valid phrase that decrypts nothing is a new, empty space" and "No typo check" (2026-10-29), and the
 erase copy's "there is no wrong try" (2026-12-03). Still no checksum and no retype.
 
+**Added the same day, at the owner's request: the app says why a PIN is weaker.** Wherever the user chooses between a
+PIN and a passphrase, and in Settings under the current lock, one short line per choice says what it protects against:
+a PIN keeps out someone who picks up the phone, not someone with forensic tools, who can try every PIN; a passphrase
+can't be guessed even with those tools, and can't be recovered if forgotten. The same words on every install and in
+every account, naming no coercion, duress, accounts or hidden data; the wording goes through the copy sweep and counsel
+(`PASSPHRASE_ROLLOUT.md` summary). No warning at unlock and no prompt to switch.
+
 **Not chosen:** user-chosen passphrases (the app can't tell a decoy account from the real one, so the weakness would
 reach the real account); a strength check on typed phrases (strength belongs to how a phrase was chosen, and an
 attacker's guessing model beats any check on the phone); a checksum word (rejected 2026-10-29, and no help for PINs).

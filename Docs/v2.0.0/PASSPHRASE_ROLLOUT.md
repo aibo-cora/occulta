@@ -31,6 +31,17 @@ that opens no account is refused, 2026-12-09"; §3.4 conflict 2):
 - **Added:** a short list of common PINs refused at setup (123456, 000000, repeated and sequential digits, likely
   years), as iOS does for its passcode. It is against guessing at the lock screen; it does nothing against code
   execution, which tries every PIN.
+- **The app says why a PIN is weaker** (asked by the owner, 2026-12-09). Wherever the user chooses between a PIN and a
+  passphrase (lock setup, the offer when the PIN is turned off, "Add another space"), one short line under each
+  choice says what it protects against, with the same words on every install and in every account, naming no
+  coercion, duress, accounts or hidden data. Draft, for the copy sweep and counsel (stage 7):
+  - *PIN:* "Keeps out someone who picks up your phone. Someone with forensic tools can try every PIN and read your
+    data."
+  - *Passphrase:* "7 words that can't be guessed, even with forensic tools. If you forget them, your data can't be
+    recovered."
+
+  Settings shows the same line under the current lock. Not shown: a warning at each unlock, or a prompt to switch,
+  which would mark PIN users and read as pressure. Step 16's guidance says the same at more length.
 - **Guidance** (stage 7, step 16) recommends no pattern of lock types across accounts, and says that whichever
   account you would hand over needs a credential you can produce under stress.
 
