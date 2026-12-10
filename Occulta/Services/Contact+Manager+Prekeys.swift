@@ -23,6 +23,22 @@ enum NextSendSecrecy: Equatable {
     case longTerm
 }
 
+/// The next send's key path and whether it is sealed to a key with an ML-KEM half (`PQ_FORWARD_SECRECY.md` §7.5).
+struct NextSend: Equatable {
+    let secrecy: NextSendSecrecy
+    /// Only ever true for a one-time or last-resort key, never for the long-term path.
+    let quantumResistant: Bool
+}
+
+extension Contact.Profile {
+    /// Everything on the row that `ContactManager.nextSend(for:)` reads, so a screen that shows its answer refreshes when
+    /// one changes and not before: the answer costs a decrypt of the 80 KiB prekey record. The record; the contact's tier;
+    /// the card state; and the pairing's exchange secrets, which decide whether a key with an ML-KEM half can be sealed to.
+    var nextSendInputs: [Data?] {
+        [self.prekeyRecordEncrypted, self.maxBundleVersion, self.introductionCardEncrypted, self.currentKey?.quantumKeyMaterialEncrypted]
+    }
+}
+
 extension ContactManager {
 
     // MARK: - Load and store
@@ -59,25 +75,54 @@ extension ContactManager {
 
     // MARK: - Sending
 
+    /// Whether this phone can seal a slot to a key with an ML-KEM half: it has ML-KEM, and the pairing's exchange secrets
+    /// are present, which §3.1's combiner needs (`PQ_FORWARD_SECRECY.md` §3.3, the sender rule).
+    nonisolated static func canSealKEM(quantumMaterial: QuantumKeyMaterial?) -> Bool {
+        PostQuantumProviderFactory.create() != nil && (quantumMaterial?.isValid ?? false)
+    }
+
     /// How the next message to the contact `identifier` names will be sealed, as `encryptBundle` chooses: one of their
     /// one-time keys if we hold one; else their last-resort key, used only in the group format; else the long-term
     /// keys. Read by the compose indicator (D2). Per contact and never per depth, so a coerced duress session sees what
     /// any depth would.
     func nextSendSecrecy(for identifier: String) -> NextSendSecrecy {
+        self.nextSend(for: identifier).secrecy
+    }
+
+    /// The next send's key path, and whether it is sealed with §3.1, which the compose indicator marks Quantum-Resistant
+    /// (`PQ_FORWARD_SECRECY.md` §7.5).
+    ///
+    /// It makes the choice by running the send's own: the same functions on a copy of the record that is never written, with
+    /// the same `canSealKEM` and the same group-format gate. So it can't mark a key the send would skip, and can't mark a send
+    /// that would seal classically: a key it reports with a half is the key `takeInboundPrekey` hands the send. Nothing in it
+    /// reads the Secure Mode depth, so the same contact state gives the same answer at every depth.
+    func nextSend(for identifier: String) -> NextSend {
         guard let contact = try? self.fetchContact(by: identifier),
-              let record = try? self.prekeyRecord(for: contact) else { return .longTerm }
-        // Keys a send would drop (not points on the curve) don't count: it would not use them (Bug 204).
-        if record.inboundBatches.contains(where: { $0.keys.contains { PrekeyBookkeeper.loads($0.publicKey) } }) { return .forwardSecret }
-        if let lastResort = record.inboundLastResort, PrekeyBookkeeper.loads(lastResort.publicKey),
-           Self.resolveTargetVersion(for: contact, using: Manager.Crypto()).supportsGroups {
-            return .temporaryKey
+              let record = try? self.prekeyRecord(for: contact) else { return NextSend(secrecy: .longTerm, quantumResistant: false) }
+
+        // The send's gates (`encryptBundle`, `sendCardBundle`): a card conversation is always in the group format, and so
+        // can use a last-resort key; any other contact must be at the group tier.
+        let groupFormat = contact.cardState.isCardContact || Self.resolveTargetVersion(for: contact, using: Manager.Crypto()).supportsGroups
+        let canSealKEM = groupFormat && Self.canSealKEM(quantumMaterial: self.quantumMaterialForSend(to: contact))
+
+        var scratch = record   // the send takes its key out of the record; this copy is thrown away
+        let bookkeeper = PrekeyBookkeeper()
+        // Keys a send would drop (not points on the curve) or skip (a half it can't seal to) don't count (Bug 204).
+        if let key = bookkeeper.takeInboundPrekey(from: &scratch, contactID: contact.identifier, canSealKEM: canSealKEM) {
+            return NextSend(secrecy: .forwardSecret, quantumResistant: key.kemPublicKey != nil)
         }
-        return .longTerm
+        if groupFormat, let key = bookkeeper.lastResortPrekey(in: scratch, contactID: contact.identifier, canSealKEM: canSealKEM) {
+            return NextSend(secrecy: .temporaryKey, quantumResistant: key.kemPublicKey != nil)
+        }
+        return NextSend(secrecy: .longTerm, quantumResistant: false)
     }
 
     /// The batch to attach to every message to the contact until they use a key from it, in wire form.
     func pendingBatchForWire(in record: PrekeyRecord) -> OccultaBundle.SealedPayload.PrekeySyncBatch? {
-        PrekeyBookkeeper().pendingBatch(in: record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:)).map {
+        PrekeyBookkeeper().pendingBatch(
+            in: record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:),
+            publicKeyOfKEM: Self.kemPublicKey(of:)
+        ).map {
             OccultaBundle.SealedPayload.PrekeySyncBatch(
                 generatedAt: $0.generatedAt, prekeys: $0.prekeys, id: $0.id, lastResort: $0.lastResort
             )
@@ -141,7 +186,7 @@ extension ContactManager {
     /// - A last-resort key: as `PrekeyBookkeeper.useLastResort` decides (§3.1's table; a repeat generates nothing).
     /// - A one-time key: once it leaves the sender holding `PrekeyBookkeeper.refillThreshold` of ours or fewer, with
     ///   nothing pending (§3.3, stage 4). Consuming it already applied its bookkeeping.
-    func replenish(after used: InboundPrekeyUse, into prekeys: SenderPrekeys) throws {
+    func replenish(after used: InboundPrekeyUse, into prekeys: SenderPrekeys, issuingHalves: Bool) throws {
         switch used {
         case .oneTime:
             guard PrekeyBookkeeper().needsRefill(prekeys.record) else { return }
@@ -150,24 +195,35 @@ extension ContactManager {
         case .lastResort(let keyID):
             guard PrekeyBookkeeper().useLastResort(keyID: keyID, in: &prekeys.record, now: Date()) else { return }
         }
-        try self.installFreshBatch(into: prekeys)
+        try self.installFreshBatch(into: prekeys, withHalves: issuingHalves)
     }
 
     /// Generates a batch in the Enclave and makes it the pending one: the answer to a long-term bundle from a
     /// sender who has no batch of ours waiting. CryptoKit leaves no keychain item, so if anything later fails,
     /// nothing is left behind.
-    func installFreshBatch(into prekeys: SenderPrekeys) throws {
-        try self.installFreshBatch(into: &prekeys.record)
+    func installFreshBatch(into prekeys: SenderPrekeys, withHalves: Bool) throws {
+        try self.installFreshBatch(into: &prekeys.record, withHalves: withHalves)
     }
 
     /// `installFreshBatch(into:)` on a record held outside an inbound open: introduction cards make Carol's batch
     /// at import this way. Precondition as `PrekeyBookkeeper.install`: no batch is pending.
-    func installFreshBatch(into record: inout PrekeyRecord) throws {
+    ///
+    /// With `withHalves` every key and the last-resort key also get an ML-KEM half (`PQ_FORWARD_SECRECY.md` §3.5), or none
+    /// do: the batch is never mixed. The caller decides by §7.1: this phone has ML-KEM and the pairing holds exchange
+    /// secrets, or the batch is a card introduction. The same work at every Secure Mode depth. A half that can't be made
+    /// gives a batch without any, which every build can use, rather than failing the open it follows.
+    func installFreshBatch(into record: inout PrekeyRecord, withHalves: Bool) throws {
         let batchSize = Manager.PrekeySecretsManager.defaultBatchSize
         // One more than the batch: the last-resort key (prekey continuity §3.1), the same kind of Enclave key.
-        let blobs = try Manager.PrekeySecretsManager().generateEnclaveKeys(count: batchSize + 1)
-        PrekeyBookkeeper().install(Array(blobs.prefix(batchSize)), lastResort: blobs[batchSize],
-                                   into: &record, now: Date())
+        let keys = try Manager.PrekeySecretsManager().generateOwnKeys(count: batchSize + 1, withHalves: withHalves)
+        PrekeyBookkeeper().install(keys: Array(keys.prefix(batchSize)), lastResort: keys[batchSize], into: &record, now: Date())
+    }
+
+    /// The ML-KEM encapsulation key of one of our keys, derived by unwrapping its seed. `nil` below iOS 26 or when the
+    /// seed won't unwrap.
+    nonisolated static func kemPublicKey(of key: PrekeyRecord.OwnKey) -> Data? {
+        guard #available(iOS 26, *), let sealed = key.kemSealedSeed, let blob = key.blob else { return nil }
+        return try? Manager.PrekeySecretsManager.kemPublicKey(sealedSeed: sealed, prekeyID: key.id, blob: blob)
     }
 
     // MARK: - Sweep
@@ -299,20 +355,27 @@ final class SenderPrekeys: PrekeyPrivateKeys {
     }
 
     func privateKey(forPrekeyID prekeyID: String, contactID: String) -> PrekeyPrivateKey? {
-        if let blob = self.bookkeeper.blob(forPrekeyID: prekeyID, in: self.record) {
-            return (try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)).map(PrekeyPrivateKey.enclave)
+        if let key = self.bookkeeper.ownKey(forPrekeyID: prekeyID, in: self.record), let blob = key.blob {
+            return (try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob))
+                .map { PrekeyPrivateKey.enclave($0, kem: Self.kemSeed(of: key)) }
         }
         guard !self.legacyKeysDue else { return nil }
         return self.keychain.privateKey(forPrekeyID: prekeyID, contactID: contactID)
     }
 
     func lastResortKey(forPrekeyID prekeyID: String, ephemeralPublicKey: Data) -> (keyID: String, key: PrekeyPrivateKey)? {
-        guard let (keyID, blob) = self.bookkeeper.lastResort(
+        guard let own = self.bookkeeper.lastResortOwnKey(
                   matchingPrekeyID: prekeyID, ephemeralPublicKey: ephemeralPublicKey, in: self.record
               ),
+              let blob = own.blob,
               let key = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)
         else { return nil }
-        return (keyID, .enclave(key))
+        return (PrekeyBookkeeper.uuidString(own.id), .enclave(key, kem: Self.kemSeed(of: own)))
+    }
+
+    /// The key's ML-KEM half, wrapped under its own record ID.
+    private static func kemSeed(of key: PrekeyRecord.OwnKey) -> PrekeyKEMSeed? {
+        key.kemSealedSeed.map { PrekeyKEMSeed(sealedSeed: $0, prekeyID: key.id) }
     }
 
     func consume(prekeyID: String, contactID: String) {

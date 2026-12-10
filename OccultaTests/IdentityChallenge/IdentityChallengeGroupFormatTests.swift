@@ -160,14 +160,15 @@ private struct ForwardSecretFixture {
         self.profile = try insertAlice(alice, marker: marker, pendingBatch: false, in: self.cm)
         self.selfPublicKey = try Manager.Key().retrieveIdentity()
         let prekeys = try self.cm.senderPrekeys(for: self.profile)
-        try self.cm.installFreshBatch(into: prekeys)
+        try self.cm.installFreshBatch(into: prekeys, withHalves: false)
         try self.cm.store(prekeys.record, for: self.profile)
     }
 
     /// One of the keys in our pending batch, as Alice holds it.
     func prekey(_ index: Int) throws -> Prekey {
         let batch = try #require(PrekeyBookkeeper().pendingBatch(
-            in: try self.cm.prekeyRecord(for: self.profile), publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:)
+            in: try self.cm.prekeyRecord(for: self.profile), publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:),
+            publicKeyOfKEM: { _ in nil }
         ))
         let wire = batch.prekeys[index]
         return Prekey(id: wire.id, contactID: "alice", publicKey: wire.publicKey)

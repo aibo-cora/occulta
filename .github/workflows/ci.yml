@@ -43,6 +43,11 @@ jobs:
 
       - name: Run unit tests
         timeout-minutes: 45
+        # The fuzz watchdog counts wall-clock time, and this VM can stall one case for seconds: a case that
+        # opens in 10 ms locally ran past the 5 s default here and aborted the run. A real hang still ends
+        # the run with its case and replay line, after a minute instead of five seconds.
+        env:
+          TEST_RUNNER_OCCULTA_FUZZ_CASE_SECONDS: "60"
         run: |
           # pipefail so a test failure fails the step: without it the step takes
           # xcbeautify's status and a red suite reports green. It makes xcbeautify's

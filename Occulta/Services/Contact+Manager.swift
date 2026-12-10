@@ -249,6 +249,28 @@ class ContactManager {
         try self.modelContext.save()
     }
 
+    /// Imports contacts picked in `ContactPicker`, skipping any this depth already holds.
+    ///
+    /// The picker lists every contact on the device, including ones already imported, so
+    /// keeping the same one from being imported twice is our check. It looks only at contacts visible at `currentDepth`: a contact hidden at this depth
+    /// must not be what makes a pick vanish, or the pick would reveal it.
+    func importPicked(_ cnContacts: [CNContact], currentDepth: Int = 0) throws {
+        guard let key = try Manager.Ambient.keyManager.createHybridLocalEncryptionKey() else {
+            throw Errors.encryptionFailed
+        }
+
+        let held = Set(try self.fetchAllContacts()
+            .filter { $0.isVisible(atDepth: currentDepth, usingKey: key) }
+            .compactMap { contact -> String? in
+                guard let data = Data(base64Encoded: contact.identifier),
+                      let plain = try? self.cryptoManager.decrypt(data: data)
+                else { return nil }
+                return String(data: plain, encoding: .utf8)
+            })
+
+        try self.createContacts(from: cnContacts.filter { !held.contains($0.identifier) }, currentDepth: currentDepth)
+    }
+
     func save(contacts: [Contact.Draft]) throws {
         for contact in contacts {
             try self.save(contact: contact)
@@ -818,54 +840,6 @@ extension ContactManager {
         if droppedInbound { self.security.checkpointStore() }
     }
     
-    /// Encrypt data for a contact using their public key, which is encrypted.
-    /// - Parameters:
-    ///   - data: Data to encrypt.
-    ///   - encrypted: Encrypt public keying material.
-    /// - Returns: Encrypted result.
-    func encrypt(data: Data, using encrypted: Data?) throws -> Data? {
-        guard
-            data.isEmpty == false
-        else {
-            throw ContactManager.Errors.messageHasNoData
-        }
-        
-        guard
-            let publicKeyingMaterial = try self.cryptoManager.decrypt(data: encrypted)
-        else {
-            throw ContactManager.Errors.contactHasNoKeys
-        }
-        
-        let encryptedData = try self.encrypt(data: data, using: publicKeyingMaterial)
-        
-        return encryptedData
-    }
-    
-    func encrypt(data: Data, for identifier: String) throws -> Data? {
-        guard
-            let contact = try self.fetchContact(by: identifier)
-        else {
-            throw ContactManager.Errors.contactNotFound
-        }
-        
-        guard
-            let encrypted = contact.displayedKey?.material,
-            let publicKeyingMaterial = try self.cryptoManager.decrypt(data: encrypted)
-        else {
-            throw ContactManager.Errors.contactHasNoKeys
-        }
-        
-        guard
-            data.isEmpty == false
-        else {
-            throw ContactManager.Errors.messageHasNoData
-        }
-        
-        let encryptedData = try self.encrypt(data: data, using: publicKeyingMaterial)
-        
-        return encryptedData
-    }
-    
     /// Derives the stable per-contact base key used to encrypt file attachments at rest.
     /// Callers pass this into `AttachmentManager(contactKey:)`.
     ///
@@ -886,10 +860,6 @@ extension ContactManager {
         return key
     }
 
-    private func encrypt(data: Data, using material: Data) throws -> Data? {
-        try self.cryptoManager.encrypt(message: data, using: material)
-    }
-    
     private func decrypt(message: Data?, for identifier: String) throws -> Data? {
         guard
             let payload = message, payload.isEmpty == false
@@ -919,7 +889,7 @@ extension ContactManager {
 // MARK: - Error Handling
 
 extension ContactManager {
-    enum Errors: Error {
+    enum Errors: Error, Equatable {
         case contactNotFound
         case identityNotSaved
         case contactHasNoKeys
@@ -942,17 +912,20 @@ extension ContactManager {
         /// An identity challenge or response in group format, to a contact below `.bodyDigestCapable`, whose build
         /// would refuse it. Those get the long-term format (prekey continuity §3.4).
         case identityChallengeBelowTier
+        /// `purgeUnreadableGroups` was given a key that doesn't open the rest of the store (Bug 191).
+        case keyDoesNotOpenStore
         /// A pairing's sealed state can't be read, so it can't be told from a pair-key pairing, which is never sent to the old
         /// way (Bug 196).
         case pairingUnreadable
         /// A re-exchange gave no pair keys to a contact whose current pairing has them. Saving it would overwrite the Enclave
         /// blobs of the better pairing with a plainer one.
         case pairingWouldBeWeaker
+        /// Members of the group, at the current depth, with no current key (a revoked key), that the caller didn't say to
+        /// leave out. Identifiers, not names: the caller resolves them. The send stops, so nobody is left out unseen.
+        case groupMembersWithoutKeys([String])
         /// A re-exchange gave no ML-KEM key to a contact whose current pairing has one. Nothing is saved; revoking the contact's
         /// key and exchanging again saves a classical pairing (Bug 199).
         case pairingWouldLoseQuantum
-        /// `purgeUnreadableGroups` was given a key that doesn't open the rest of the store (Bug 191).
-        case keyDoesNotOpenStore
     }
 }
 
@@ -1371,7 +1344,11 @@ extension ContactManager {
             debugPrint("Encrypting \(isCarryingShard ? "shard" : "message") bundle for contact. Inbound prekeys: \(record.inboundBatches.reduce(0) { $0 + $1.keys.count }), pending batch: \(PrekeyBookkeeper().hasPendingBatch(record))")
             #endif
 
-            contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier)
+            // A key with an ML-KEM half is sealed to with §3.1 only, which needs the slot's field: the group format, and
+            // a provider and the pairing's secrets. Otherwise it is skipped, never sealed to the old way
+            // (`PQ_FORWARD_SECRECY.md` §3.3). The single-recipient form below has no slot and is left as it was.
+            let canSealKEM = targetVersion.supportsGroups && Self.canSealKEM(quantumMaterial: quantumMaterial)
+            contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier, canSealKEM: canSealKEM)
             // Changed by a key taken, or by keys that couldn't be sealed to and were dropped (Bug 204).
             if record != recordBefore {
                 try self.store(record, for: contact)
@@ -1379,7 +1356,7 @@ extension ContactManager {
             }
             if contactPrekey == nil, targetVersion.supportsGroups {
                 // Group format only: there the sender's ephemeral signature authenticates the slot.
-                lastResortPrekey = PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier)
+                lastResortPrekey = PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier, canSealKEM: canSealKEM)
             }
             // Attached whether or not a piece rides along: a queued piece goes with every
             // message until the trustee confirms it, and the trustee can only confirm in a
@@ -1549,13 +1526,18 @@ extension ContactManager {
     /// this send's whole membership, so a recipient's ciphertext length never
     /// reveals whether they carry real shard content (see `ShardPadding`). No
     /// custody manifest is sent to group members (`bugs.md` Bug 141).
+    ///
+    /// A member with no current key (a revoked key) stops the send with `groupMembersWithoutKeys`, unless the caller
+    /// lists their identifier in `skipping`. `skipping` excuses only those: an identifier of a member who can receive is
+    /// ignored, so a caller can never drop someone who could have been sent to.
     func encryptGroupBundle(
         basket: Basket,
         groupID: UUID,
-        shardCustodyManager: ShardCustodyManager? = nil
+        shardCustodyManager: ShardCustodyManager? = nil,
+        skipping: Set<String> = []
     ) throws -> Data {
         let sent = try self.sendGroupBundle(
-            basket: basket, groupID: groupID, shardCustodyManager: shardCustodyManager, output: .memory
+            basket: basket, groupID: groupID, shardCustodyManager: shardCustodyManager, skipping: skipping, output: .memory
         )
         guard let data = sent.data else { throw Errors.messageHasNoData }
         return data
@@ -1568,17 +1550,37 @@ extension ContactManager {
         basket: Basket,
         groupID: UUID,
         shardCustodyManager: ShardCustodyManager? = nil,
+        skipping: Set<String> = [],
         output: BundleOutput
     ) throws -> BundleLayout {
         try self.sendGroupBundle(
-            basket: basket, groupID: groupID, shardCustodyManager: shardCustodyManager, output: output
+            basket: basket, groupID: groupID, shardCustodyManager: shardCustodyManager, skipping: skipping, output: output
         ).layout
+    }
+
+    /// The group's members at the current depth, as the send and the group screens see them.
+    ///
+    /// A group's stored membership is independent of each contact's own visibleThroughDepth — a member classified
+    /// as sensitive after being added to this group's list at the current depth must still be excluded here, exactly
+    /// as GroupDetailV3 and Group+FormV3 already filter for display. Without this, a message could be encrypted for a
+    /// contact the UI shows as absent from the group at the current security depth.
+    private func visibleMembers(of group: Group) throws -> [Contact.Profile] {
+        let identifierList = group.members(atDepth: self.security.currentDepth)
+
+        guard !identifierList.isEmpty else { throw Errors.groupHasNoMembers }
+
+        let predicate = #Predicate<Contact.Profile> {
+            identifierList.contains($0.identifier) && $0.deletionToken == nil
+        }
+        return try self.modelContext.fetch(FetchDescriptor<Contact.Profile>(predicate: predicate))
+            .filter { $0.isVisible(atDepth: self.security.currentDepth) }
     }
 
     private func sendGroupBundle(
         basket: Basket,
         groupID: UUID,
         shardCustodyManager: ShardCustodyManager?,
+        skipping: Set<String>,
         output: BundleOutput
     ) throws -> SentBundle {
         // Pass 1 below pops each member's oldest prekey (mutating
@@ -1610,21 +1612,18 @@ extension ContactManager {
 
         guard let grp = try self.group(withID: groupID) else { throw Errors.groupIDMissing }
 
-        let identifierList = grp.members(atDepth: self.security.currentDepth)
+        let visible = try self.visibleMembers(of: grp)
 
-        guard !identifierList.isEmpty else { throw Errors.groupHasNoMembers }
+        // Before the key check: a card contact holds no ordinary key, so it would otherwise read as a revoked one.
+        guard !visible.contains(where: { $0.cardState.isCardContact }) else { throw CardError.hardBlocked }
 
-        let predicate = #Predicate<Contact.Profile> {
-            identifierList.contains($0.identifier) && $0.deletionToken == nil
-        }
-        // A group's stored membership is independent of each contact's own
-        // visibleThroughDepth — a member classified as sensitive after being added to
-        // this group's list at the current depth must still be excluded here, exactly
-        // as GroupDetailV3 and Group+FormV3 already filter for display. Without this,
-        // a message could be encrypted for a contact the UI shows as absent from the
-        // group at the current security depth.
-        let members = try self.modelContext.fetch(FetchDescriptor<Contact.Profile>(predicate: predicate))
-            .filter { $0.isVisible(atDepth: self.security.currentDepth) }
+        // A member with no current key can't be sealed to. Stop unless the caller named them, so nobody is left out
+        // unseen (`Docs/Bugs/v2.1.0/Revoked-Contact-Stays-In-Group-...`).
+        let unkeyed = visible.filter { !$0.hasCurrentKey }.map(\.identifier)
+        let unexcused = unkeyed.filter { !skipping.contains($0) }
+        guard unexcused.isEmpty else { throw Errors.groupMembersWithoutKeys(unexcused) }
+
+        let members = visible.filter(\.hasCurrentKey)
 
         guard !members.isEmpty else { throw Errors.groupHasNoMembers }
 
@@ -1647,7 +1646,8 @@ extension ContactManager {
             var record = try self.prekeyRecord(for: contact)
             let recordBefore = record
             sealedRecordsBefore.append((contact, contact.prekeyRecordEncrypted))
-            let contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier)
+            let canSealKEM = Self.canSealKEM(quantumMaterial: quantumMaterial)
+            let contactPrekey = PrekeyBookkeeper().takeInboundPrekey(from: &record, contactID: contact.identifier, canSealKEM: canSealKEM)
             // Changed by a key taken, or by keys that couldn't be sealed to and were dropped (Bug 204).
             if record != recordBefore {
                 try self.store(record, for: contact)
@@ -1656,7 +1656,7 @@ extension ContactManager {
             // Out of one-time keys: their last-resort key (prekey continuity §3.1), never removed by use. Shard
             // content below still requires a one-time key, so a last-resort slot carries none (D5).
             let lastResortPrekey = contactPrekey == nil
-                ? PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier)
+                ? PrekeyBookkeeper().lastResortPrekey(in: record, contactID: contact.identifier, canSealKEM: canSealKEM)
                 : nil
 
             let pendingBatch = self.pendingBatchForWire(in: record)
@@ -1822,7 +1822,7 @@ extension ContactManager {
     ///
     /// - `requireQuantum`: when `true`, throws `trusteeLacksQuantumMaterial` if the
     ///   contact has no quantum key material. Shard mode always passes `true`.
-    private func resolveKeyMaterial(for contact: Contact.Profile, requireQuantum: Bool = false) throws -> (recipientMaterial: Data, quantumMaterial: QuantumKeyMaterial?) {
+    fileprivate func resolveKeyMaterial(for contact: Contact.Profile, requireQuantum: Bool = false) throws -> (recipientMaterial: Data, quantumMaterial: QuantumKeyMaterial?) {
         let cryptoOps = Manager.Crypto()
         
         guard
@@ -1850,6 +1850,29 @@ extension ContactManager {
 // MARK: - v3fs bundle decryption
 
 extension ContactManager {
+    /// The exchange secrets a send to `contact` seals with: a card conversation's own, held in its state, and otherwise the
+    /// pairing's from the contact's current key. What `encryptBundle` and `sendCardBundle` read, so the indicator reads the
+    /// same.
+    func quantumMaterialForSend(to contact: Contact.Profile) -> QuantumKeyMaterial? {
+        switch contact.cardState {
+        case .conversation(_, _, _, _, let held, _, _): return held
+        case .empty:                                    return try? self.resolveKeyMaterial(for: contact).quantumMaterial
+        default:                                        return nil
+        }
+    }
+
+    /// Whether a batch of ours for `sender` carries ML-KEM halves: this phone has ML-KEM and the pairing holds exchange
+    /// secrets (`PQ_FORWARD_SECRECY.md` §7.1). Nothing about the contact's build or the Secure Mode depth is in it.
+    ///
+    /// A card conversation holds its secrets in its state and has no key row, so they are read there, as
+    /// `quantumMaterialForSend` reads them for the send (§7.3; Bug 248).
+    fileprivate func issuesHalves(to sender: Contact.Profile, using cryptoOps: Manager.Crypto) -> Bool {
+        if case .conversation(_, _, _, _, let held, _, _) = sender.cardState {
+            return Self.canSealKEM(quantumMaterial: held)
+        }
+        return Self.canSealKEM(quantumMaterial: try? self.resolveQuantumMaterial(for: sender, using: cryptoOps))
+    }
+
     /// Resolves the sender's ML-KEM quantum key material for hybrid session key derivation.
     ///
     /// Only called for `.forwardSecret` and `.longTermFallback` modes — the two paths
@@ -2108,7 +2131,7 @@ extension ContactManager {
         // keys they haven't used (`bugs.md` Bug 155). A contact at `.bodyDigestCapable` sends them in group
         // format, where a long-term slot does mean they're out, and `openGroup` makes the batch.
         if decodedPayload.identityChallenge == nil {
-            try self.replenish(after: used, into: prekeys)
+            try self.replenish(after: used, into: prekeys, issuingHalves: self.issuesHalves(to: sender, using: cryptoOps))
         }
 
         // ── 6. Persist ───────────────────────────────────────────────────
@@ -2499,7 +2522,7 @@ extension ContactManager {
         // the slot opens, and `SenderPrekeys` saves that and its bookkeeping at once (§2.2;
         // delivery of the pending batch, Bug 157). Generating stays behind every check above that
         // can throw (`bugs.md` Bug 159), so a rejected bundle can't make us issue keys.
-        try self.replenish(after: used, into: prekeys)
+        try self.replenish(after: used, into: prekeys, issuingHalves: self.issuesHalves(to: sender, using: cryptoOps))
         try self.save(prekeys, for: sender)
 
         #if DEBUG

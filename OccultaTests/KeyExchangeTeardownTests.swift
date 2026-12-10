@@ -146,7 +146,7 @@ struct ExchangeManagerPairingTests {
     /// A peer's `pairing` field made with software keys, and the keys behind it.
     private func peerField() throws -> (field: Exchange.PairingField, keys: PairingOffer.OwnPairKeys) {
         let keys = try PairingOffer.makeOwnPairKeys(using: SoftwareCardKeys())
-        let record = try PairingOffer.makeOwnPrekeys()
+        let record = try PairingOffer.makeOwnPrekeys(withHalves: false)
         let batch = try #require(PairingOffer.wireBatch(of: record))
         return (Exchange.PairingField(prekeyBatch: batch, agreementKey: keys.agreementKey, signingKey: keys.signingKey, mldsaKey: keys.mldsaKey), keys)
     }

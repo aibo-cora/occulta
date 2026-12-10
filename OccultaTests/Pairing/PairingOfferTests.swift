@@ -109,7 +109,7 @@ struct PairingOfferTests {
         peerIdentity: Data = Data(repeating: 0x22, count: 65)
     ) throws -> (batch: PairingOffer.Batch, keys: PairingOffer.PeerPairKeys)? {
         let ours = try ours ?? PairingOffer.makeOwnPairKeys(using: SoftwareCardKeys())
-        return PairingOffer.accepted(field, ours: ours, ourIdentity: ourIdentity, peerIdentity: peerIdentity)
+        return PairingOffer.accepted(field, ours: ours, ourIdentity: ourIdentity, peerIdentity: peerIdentity, bothAdvertisedKEMPrekeys: false)
     }
 
     @Test("A well-formed field is accepted as sent")
@@ -253,7 +253,7 @@ struct PairingOfferTests {
     @Test("Our first prekeys are one pending batch of the batch size plus a last-resort key, blobs only",
           .enabled(if: TestSupport.secureEnclaveAvailable()))
     func ownPrekeysAreOnePendingBatch() throws {
-        let record = try PairingOffer.makeOwnPrekeys()
+        let record = try PairingOffer.makeOwnPrekeys(withHalves: false)
 
         let batch = try #require(record.ownBatches.first)
         #expect(record.ownBatches.count == 1)
@@ -274,8 +274,8 @@ struct PairingOfferTests {
     @MainActor
     @Test("Two scratch records share no key", .enabled(if: TestSupport.secureEnclaveAvailable()))
     func scratchRecordsAreIndependent() throws {
-        let first = try #require(PairingOffer.wireBatch(of: try PairingOffer.makeOwnPrekeys()))
-        let second = try #require(PairingOffer.wireBatch(of: try PairingOffer.makeOwnPrekeys()))
+        let first = try #require(PairingOffer.wireBatch(of: try PairingOffer.makeOwnPrekeys(withHalves: false)))
+        let second = try #require(PairingOffer.wireBatch(of: try PairingOffer.makeOwnPrekeys(withHalves: false)))
         #expect(Set(first.prekeys.map(\.publicKey)).isDisjoint(with: second.prekeys.map(\.publicKey)))
         #expect(first.id != second.id)
     }

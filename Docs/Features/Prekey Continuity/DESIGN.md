@@ -1,6 +1,6 @@
 # Prekey Continuity — Design
 
-**Status:** Proposed 2026-10-06; every decision taken except D7, deferred. Stage 0 merged (PR #87); stages 1 and 2
+**Status:** Proposed 2026-10-06; every decision taken (D7 superseded by Bug 196's binding, §3.2). Stage 0 merged (PR #87); stages 1 and 2
 (PRs #94, #97) and Bug 165's fix (PR #100) merged 2026-10-13 into `v2.0.0/prekey-refactor`, not yet in the release
 branch; stages 3 and 4 (PRs #108, #109) merged 2026-10-15 into it. The refactor is complete; it ships in 2.0.0,
 merged into the release branch before the version number reaches 2.0.0. **Target: v2.0.0** (D8). **Grace period: 30 days** (D1). **Compose indicator: a third state and
@@ -9,7 +9,8 @@ per-state descriptions** (D2). **Prekeys as Enclave blobs in the sealed record**
 **Downgrades ruled out by release order** (D6, 2026-10-07; its premise proved false 2026-10-16, §5, Bug 168; the downgrade loss accepted the same day, and the refactor
 ships in 2.0.0 without waiting for the passphrase work).
 **Seeding at the exchange (§3.2,
-stage 5, step 6) deferred out of v2.0.0** (2026-10-07), which leaves D7 moot until it returns.
+stage 5, step 6) deferred out of v2.0.0** (2026-10-07); **shipped in 2.0.1** in Bug 196's pair-key pairing (PR #159,
+merged 2026-11-09), bound differently from D7 (§3.2).
 Every point that needs a decision is listed in §10 and marked where it comes up. §9 records research that
 challenges where prekeys are stored at all.
 
@@ -23,8 +24,10 @@ challenges where prekeys are stored at all.
   keys". Everything here keeps to it.
 - `Docs/Features/Secure Mode/bugs.md` Bugs 155–160 — the review this design came out of. §3 fixes 155, 156,
   157 and 158 as part of the design.
+- `Docs/Features/Secure Mode/bugs.md` Bug 196 — the pair-key pairing whose exchange carries each phone's first
+  batch, which is how §3.2 shipped.
 - `Docs/Features/Occulta for Organizations/DESIGN.md` — one-way delivery from an organization to its clients.
-  Depends on §3.1, and on §3.2 (stage 5) being brought back.
+  Depends on §3.1, and on §3.2 (stage 5) being brought back; it came back in 2.0.1, in Bug 196's form (§3.2).
 
 Code references are against `7affd76`.
 
@@ -36,7 +39,8 @@ A message to a contact gets forward secrecy only if we hold one of their one-tim
 us more by sending us something. So we fall back to the **long-term** mode (`.longTermFallback` /
 `.longTermNoPQ`), which derives the key from the two identity keys:
 
-1. **The first message in each direction.** The in-person exchange carries no prekeys.
+1. **The first message in each direction.** The in-person exchange carries no prekeys. *Since 2.0.1 it does,
+   between two 2.0.1 phones (§3.2).*
 2. **After 15 messages without a reply.** `PrekeySecretsManager.defaultBatchSize` is 15. A new batch is generated
    only when a long-term bundle arrives, and travels only on the recipient's next message. In a two-way
    conversation that is about 1 in 16 of each side's messages; in a one-way burst, every message past the 15th.
@@ -53,7 +57,10 @@ standing liability on two devices.
 **Goals**
 - No message between two contacts on a current build uses the identity keys for its session key once the
   contact has replied for the first time. Before that first reply, with §3.2 deferred, messages to a new
-  contact use the long-term key, and the compose indicator says so (§7). **Open, not accepted.**
+  contact used the long-term key, and the compose indicator says so (§7). *Closed in 2.0.1 for pairings
+  between two 2.0.1 phones:* the exchange carries each side's first batch, so the first message is forward
+  secret (§3.2). A pairing where either phone was on 2.0.0 at the exchange still uses the long-term key until
+  the contact's first reply: **open, not accepted.**
 - A message sent while the sender is out of one-time prekeys is exposed on the recipient's device only, and
   only until the recipient's next batch replaces the key (§3.1, "Without a reply").
 - Nothing new is visible to someone holding the files, the keychain, or a coerced unlock.
@@ -68,7 +75,7 @@ standing liability on two devices.
 
 Four parts. §3.1 is the one that removes the long-term mode; §3.2 and §3.3 make one-time prekeys the normal
 case so §3.1 is rarely used; §3.4 keeps identity challenges from standing out once long-term bundles are rare.
-§3.2 is deferred out of v2.0.0 (2026-10-07); the other three ship.
+§3.2 was deferred out of v2.0.0 (2026-10-07) and shipped in 2.0.1 with Bug 196; the other three ship in 2.0.0.
 
 ### 3.1 Last-resort prekey
 
@@ -266,6 +273,30 @@ key is gone once used. The matrix's promise, every order matching in-order deliv
   single-use.
 
 ### 3.2 Seed a batch at the in-person exchange
+
+**Shipped in 2.0.1, in Bug 196's form (recorded 2026-11-28; code as of v2.0.5).** Bug 196 (decided 2026-11-03; PR #159,
+merged 2026-11-09) needed the first message after a pairing to be routed by the pairing's label rather than by identity
+key, which took a batch at the exchange. It delivered this section in a different shape from the design below:
+- *Wire.* Each phone's identity message carries `Exchange.pairing`: its batch (15 one-time keys and a last-resort key),
+  its two pair keys and, where it has one, an ML-DSA-87 key. A phone sends all of it or none. A 2.0.0 phone sends none:
+  2.0.1 to 2.0.4 pair with it in the old form (§5), and from 2.0.5 the exchange refuses any phone older than 2.0.5
+  (Bug 198), so a new pairing takes the old form only when a phone couldn't make its batch.
+- *Generation.* Our batch is made as Enclave blobs when the peer connects and held in memory in `PairingOffer`. Nothing
+  reaches the keychain or the store before `save()`, so a cancelled exchange leaves nothing (`KeyExchangeTeardownTests`).
+- *Install.* At `save()`, `installPairingPrekeys` (`Contact+Manager+Pairing.swift`) puts our batch in as pending and
+  accepts the peer's through `PrekeyBookkeeper.accept`. A peer batch outside the record's limits is dropped and the
+  pairing goes on with our side only. A re-pair retires the earlier pairing's batches (`PrekeyBookkeeper.startPairing`).
+- *Binding, in place of D7.* A digest of each phone's batch (`pairing.batchDigest`) is in the transcript the comparison
+  words are derived over, so a batch added, removed or swapped in transit changes the words. That is the "mixing the
+  batch into the words" D7 set aside as fragile. The one fragility found, a digest recomputed from the blobs on every
+  render of the words screen, is fixed (Bug 196, follow-up review 2026-11-05). The batch goes before the words, not
+  after both Confirms as the owner's note below proposed. Unlike D7's sealing, it leaves the batch readable to a relay
+  that forwards the exchange unchanged, which can then match the bundles sealed to it: Bug 243, **open, needs a
+  decision**.
+- *Tests.* `PairingOfferTests`, `PairingSaveTests` (among them "The first message to the new contact is forward-secret,
+  not long-term"), `PairwiseDerivationTests` and the pair-key tests in `KeyExchangeTeardownTests`.
+
+The rest of this section is the design as deferred, kept for the record.
 
 **Deferred out of v2.0.0, 2026-10-07.** With §3.1 and §3.3 in place, a pair leaves the long-term mode the moment
 the contact first replies, since that reply carries their first batch. Seeding would then only protect what is
@@ -615,7 +646,7 @@ replaced. 17a is unchanged: the identity key stays in the keychain.
 
 | Observer | Today | After |
 |---|---|---|
-| Holds the `.occ` files | Sees which bundles are long-term: the first message, ~1 in 16, challenges | Long-term only to or from older builds, and before a new contact's first reply. Last-resort bundles look like one-time ones. With §3.4(a), challenges don't stand out by key; they still do by size (Bug 167, open). |
+| Holds the `.occ` files | Sees which bundles are long-term: the first message, ~1 in 16, challenges | Long-term only to or from older builds, and before the first reply for a pairing made with a 2.0.0 phone (every new contact until 2.0.1, §3.2). Last-resort bundles look like one-time ones. With §3.4(a), challenges don't stand out by key; they still do by size (Bug 167, open). |
 | Images the keychain | ~15 keys per contact plus an unbounded number of leftovers (Bug 156), each with a creation date | No prekey items once legacy keys retire (D9) |
 | Images the device repeatedly | Keys disappear as messages are read | Rows change, covered by step 4 as any other write (D9) |
 | Coerces an unlock at a duress depth | Sees the forward-secrecy indicator for contacts at that depth | The same. The indicator must not depend on depth. |
@@ -657,8 +688,8 @@ the label and description carry that, which they have to do anyway for colour-bl
 
 *When the long-term state still happens.* Older-build contacts once their one-time keys run out; contacts who
 have updated but not yet sent a batch from the new build; and the edges (a stranded version marker, a
-downgrade under D6, a reset of our stored copy of their keys), and every new contact until their first reply,
-since seeding at the exchange (stage 5) is deferred.
+downgrade under D6, a reset of our stored copy of their keys), and every new contact until their first reply
+where either phone was on 2.0.0 at the exchange (since 2.0.1 the exchange seeds a batch, §3.2).
 
 **Built 2026-10-12** (stage 2, 4/4): `SecrecyIndicator` in `ComposeHeroV3.swift`, fed by
 `ContactManager.nextSendSecrecy(for:)`, which chooses as `encryptBundle` does, so a last-resort key held for a
@@ -668,7 +699,9 @@ contact below the group format shows the long-term state, since that is what the
 The description is plain language, with no claim beyond what the mode delivers (register §E). The state is
 per contact and doesn't depend on depth, so a coercer at the compose screen learns at most that the contact
 hasn't sent a batch recently, which today's amber state already shows. It is designed together with v2.0.0
-step 7, which adds post-quantum status to the same indicator.
+step 7, which adds post-quantum status to the same indicator. *2026-12-03:* the green and blue states gain a "Quantum-Resistant"
+mark, signed off with the proposed post-quantum forward secrecy (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §7.5,
+D-PQ10).
 
 All new state lives in the contact's encrypted record. Nothing goes to `UserDefaults`, the filesystem, or any
 other OS store (v2.0.0 step 9).
@@ -940,8 +973,9 @@ record that holds the last-resort keys (§5, D6; Bug 168).
   40-day silences and sweeps; a retired batch's last-resort key opens for 30 days and is swept after, and a live
   batch's never is. Keeping the old last-resort key on accept, or taking keys newest first, fails them.
 
-**Stage 5 — seed at the exchange (§3.2, v2.0.0 step 6). Deferred out of v2.0.0, 2026-10-07 (§3.2).** When it
-returns: D7's sealing as recorded in §3.2.
+**Stage 5 — seed at the exchange (§3.2, v2.0.0 step 6). Deferred out of v2.0.0, 2026-10-07 (§3.2); shipped in 2.0.1
+by Bug 196 (PR #159), bound by the words' transcript instead of D7's sealing.** What shipped and its tests are in §3.2.
+The plan as it stood:
 - *Tests, for then:* both directions between old and new builds; a batch that fails to open isn't stored; a
   cancelled exchange leaves nothing behind; the first message after an exchange is forward secret.
 
@@ -1053,11 +1087,14 @@ would still not outweigh its unconditional metadata leaks.
 
 ## 10. Open decisions
 
-Every design decision below is taken; D7 returns with stage 5. The exposure §2 names (messages before a new
-contact's first reply) is open, not accepted. Found since, and **open, needing a decision**, though none blocks a
+Every design decision below is taken; D7 was superseded when stage 5 shipped in Bug 196's form (§3.2). The exposure §2
+names (messages before a new contact's first reply) is closed for pairings between two 2.0.1 phones, and open, not
+accepted, for a pairing where either phone was on 2.0.0. Found since, and **open, needing a decision**, though none blocks a
 stage:
 - **Bug 156's residual:** a key whose message was lost stays until the contact moves to a newer batch.
 - **Bug 167:** identity challenges and responses are recognisable by size, whatever key seals them (§3.4).
+- **Bug 243:** the exchange's first batch is readable by a relay that forwards it unchanged, so the bundles sealed
+  to that batch can be matched (§3.2).
 - **Making 2.0.0 the minimum sender** (Bug 165): refusing every group bundle without a body digest, which
   closes the rewrite for senders before 2.0.0 and stops those contacts sending anything.
 
@@ -1069,6 +1106,6 @@ stage:
 | D4 | Batch size and refill threshold `T`. **Decided 2026-10-06: 15/5.** 50/15 revisited only with a measurement from an iPhone 11 holding no real data | §4.1 |
 | D5 | Replay of last-resort bundles. **Decided 2026-10-07: messages may reopen; piece operations and manifests only on one-time keys; trustee guard G1 (no duplicate `.replace`).** *Revised 2026-10-12:* G2′ ("supersedes" field) and the replay matrix dropped; ordering of `.replace` is Bug 163's, deferred. Replay cache, per-owner tombstones, timestamp ordering and a manifest counter rejected | §3.1 |
 | D6 | A contact who downgrades after sending a last-resort key. **Decided 2026-10-07: ruled out by release order**: last-resort keys ship no earlier than the one-way migration; both ship in 2.0.0 (2026-10-14). A "last reported version" marker for this decision was rejected as a downgrade lever. **Premise false, verified 2026-10-16** (Bug 168): an older build opens a migrated store and drops what it doesn't know, so release order protects nothing. **Decided 2026-10-16:** the loss is accepted for TestFlight and sideload users, and the refactor ships in 2.0.0 without waiting for the passphrase work | §5 |
-| D7 | Binding the seed batch. **Moot for v2.0.0: stage 5 deferred, 2026-10-07.** Kept in §3.2 for when it returns: authenticate with a key derived from the words' secret, most likely exchanging prekeys and other setup data after both users confirm the words (owner's note, 2026-10-07) | §3.2 |
-| D8 | Target release. **Decided 2026-10-06: v2.0.0**, alongside step 17 (step 6 deferred, 2026-10-07). Ships in the 2.0.0 release, with the contacts slice (2026-10-14) | §8 |
-| D9 | Where prekeys live. **Decided 2026-10-06: Enclave-wrapped blobs (CryptoKit) in the contact's sealed record**, not keychain items. Fallback to software keys in the record only with the owner's explicit, recorded sign-off | §9 |
+| D7 | Binding the seed batch. **Moot for v2.0.0: stage 5 deferred, 2026-10-07.** Kept in §3.2 for when it returns: authenticate with a key derived from the words' secret, most likely exchanging prekeys and other setup data after both users confirm the words (owner's note, 2026-10-07). **Superseded by Bug 196 (decided 2026-11-03, shipped in 2.0.1):** each batch's digest is in the transcript the words cover (`pairing.batchDigest`), sent before the words | §3.2 |
+| D8 | Target release. **Decided 2026-10-06: v2.0.0**, alongside step 17 (step 6 deferred, 2026-10-07; shipped in 2.0.1 with Bug 196). Ships in the 2.0.0 release, with the contacts slice (2026-10-14) | §8 |
+| D9 | Where prekeys live. **Decided 2026-10-06: Enclave-wrapped blobs (CryptoKit) in the contact's sealed record**, not keychain items. Fallback to software keys in the record only with the owner's explicit, recorded sign-off. *2026-12-03:* signed off for the ML-KEM halves of the proposed post-quantum forward secrecy only, as a seed wrapped by the prekey's Enclave P-256 half (`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §3.5, D-PQ2). The P-256 halves are unchanged | §9 |

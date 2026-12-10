@@ -3,7 +3,8 @@
 Internal engineering reference for one-time prekeys: how they are stored, sent, used and deleted.
 Commit this file alongside any PR that touches the forward secrecy implementation.
 
-Describes prekey continuity stage 1 (`Docs/Features/Prekey Continuity/DESIGN.md` §8). The design doc holds the
+Describes prekey continuity as shipped (`Docs/Features/Prekey Continuity/DESIGN.md` §8): stages 1 to 4 in 2.0.0, and
+since 2.0.1 the first batch the in-person exchange hands over (`bugs.md` Bug 196, §3.2). The design doc holds the
 decisions and their reasons; this guide holds how the code works. The flow diagram is `forward_secrecy_flow.md`.
 
 ---
@@ -19,6 +20,7 @@ decisions and their reasons; this guide holds how the code works. The flow diagr
 | `ContactManager` + `SenderPrekeys` | `Services/Contact+Manager+Prekeys.swift` | The only reader and writer of a record: loads, calls the others, stores, saves, flushes the log. |
 | `deriveOutboundKey` / `deriveInboundKey` | `Crypto+Manager+KeyDerivation.swift` | Session keys for both directions and both key kinds. |
 | `findAndOpenRecipientSlot` | `Crypto+Manager+GroupDecrypt.swift` | Trial-opens group slots and consumes the prekey that opened one. |
+| `PairingOffer.makeOwnPrekeys` + `installPairingPrekeys` | `Features/Pairing/PairingOffer.swift`, `Services/Contact+Manager+Pairing.swift` | The exchange's first batch: made during the exchange, installed at save. |
 
 `Contact.Profile` holds the sealed record and does nothing with it.
 
@@ -167,7 +169,7 @@ slots too, whatever the sender did.
 4. The remaining checks: shared ciphertext, sender proof (in the slot, over its routing tag, for a file of the
    routing-key form), the sender-signature gates, payload decoding.
 5. Accept the batch the sender attached (`acceptInboundBatch`).
-6. If the bundle was long-term and no batch of ours is pending, generate one (`installFreshBatch`).
+6. If the bundle shows the sender is low on or out of our keys, generate a batch (`replenish(after:into:)`, below).
 7. Store the record, save and flush (`ContactManager.save(_:for:)`). This writes the receipt sweep, and retries a
    save at step 3 that failed, throwing if it fails again.
 
@@ -180,19 +182,30 @@ item whose `SecKey` is still referenced crashes on release (mistake 5).
 
 ---
 
-## New batches — when the contact is out of our keys
+## New batches — at the exchange, and when the contact is low on or out of our keys
 
-`ContactManager.replenish(after:into:)` decides, after every check:
+**At the exchange** (`bugs.md` Bug 196, 2.0.1+). `PairingOffer.makeOwnPrekeys` makes a batch in the Enclave during the
+exchange: 15 one-time keys and a last-resort key, in a scratch record. Its public keys travel in the identity message's
+`pairing` field, and its digest (`pairing.batchDigest`) is in the transcript the words cover. At save,
+`installPairingPrekeys` runs `PrekeyBookkeeper.startPairing`, which installs our batch as pending, retires our earlier
+batches and drops what the record held from the peer's old keys, then accepts the peer's batch. Our batch rides every
+message until a key from it is used, like any pending batch. On the way it has only Multipeer's encryption, which
+authenticates neither phone, so a relay present at the exchange can read its key IDs (Bug 243, **open, needs a
+decision**).
+
+After that, `ContactManager.replenish(after:into:)` decides, after every check:
 - **A last-resort bundle** (stage 2), by §3.1's table (`PrekeyBookkeeper.useLastResort`): sealed to the pending
   batch's own last-resort key, the batch is delivered and a new one made; to the newest delivered batch's with
   nothing pending, a new one is made; to an older one, nothing, since either the pending batch hasn't reached them
   or this is a repeat delivery (D5). The key stays.
 - **A long-term bundle** from a contact with no batch of ours pending: they hold none of our keys, last-resort
   included.
-- **A one-time key**: never.
+- **A one-time key** (stage 4, §3.3): once it leaves the contact holding `PrekeyBookkeeper.refillThreshold` (5) of our
+  one-time keys or fewer, counted over our delivered batches not yet retired, with nothing pending (`needsRefill`). The
+  batch rides our next message, so a two-way conversation never reaches the last-resort key.
 
-Nothing else generates yet: not `encryptBundle`, not a first message. Two fallback messages each way bootstrap a new
-pair. Refilling at a low count is stage 4's.
+Nothing generates in `encryptBundle`: every batch after the exchange's is made on receipt. A pairing without the
+exchange's batch (made before 2.0.1, or where a phone couldn't make one) bootstraps through the long-term rule above.
 
 Generation runs **after every check that can reject the bundle** (Bug 159): a rejected bundle generates nothing.
 That also keeps Enclave key creation out of the ECDH call stack (mistake 4). `generateEnclaveKeys` is all or
@@ -217,7 +230,9 @@ nothing: on the first failure it throws, and the keys already made vanish with i
 - **With an ID (Bug 158):** dropped if that ID was accepted before, accepted otherwise, whatever its date.
 - **Without an ID** (an older build): the date rule, accepted only if newer than the last one accepted without an
   ID.
-- Accepting replaces the keys held from that contact.
+- Accepting appends the batch after the keys held from that contact, so they're still used oldest first (stage 4,
+  §3.3). At most `maxInboundBatches` (2) are kept; a third drops the oldest. Their last-resort key becomes the new
+  batch's.
 - Outside the limits → `Errors.invalidPrekeySyncBatch`: an ID that isn't 16 bytes, more than 15 keys, a key that
   isn't 65 bytes, a key ID over 36 bytes (a UUID string). No build sends anything larger; the launch migration
   drops a carried-over batch outside them.
@@ -252,7 +267,7 @@ The bookkeeper keeps the record within what 16 KB is budgeted for, so the codec 
 | Their key ID | 36 bytes | `accept` |
 | Accepted batch IDs | 8 | `accept` |
 
-Stage 1 holds one batch of theirs; the budget allows two, for stage 4. The limits bound keys, not entries, and each
+The record holds up to two batches of theirs (stage 4 appends). The limits bound keys, not entries, and each
 of our batch entries costs about 45 bytes beyond its keys, so the worst case is 48 own keys in as many entries as
 they can form with two full batches of theirs. With stage 2's last-resort keys that is the pending batch's 16 plus
 32 one-key entries, and the contact's last-resort key: 15,874 bytes, counting the pending batch's public keys as
@@ -383,7 +398,7 @@ relationship graph. The receiver supplies its own. `OccultaTests/Interop/Interop
 6. **fatalError on a nil ECDH error.** `SecKeyCopyKeyExchangeResult` can fail without setting its error.
 7. **Non-deterministic AAD.** `JSONEncoder()` without `.sortedKeys` → spurious `authenticationFailure`.
 8. **version not in AAD.** The version could be flipped with no GCM failure, showing the wrong security badge.
-9. **Speculative batch generation in encryptBundle**, on low stock. Generation is reactive to a long-term bundle.
+9. **Speculative batch generation in encryptBundle**, on low stock. Generation runs on receipt, after every check.
 10. **ownPrekeys array** to recover tag sequences. The tag is deterministic from contact and prekey ID.
 11. **Pending batch overwritten** by a second fallback, orphaning the first batch's keys.
 12. **Bootstrap batch generation in encryptBundle.** The fallback exchange bootstraps without a special case.
@@ -403,6 +418,18 @@ relationship graph. The receiver supplies its own. `OccultaTests/Interop/Interop
 20. **A size budget measured on three batches.** The limits bound keys, not the entries holding them, and every
     entry has a fixed cost. 48 keys spread over 34 entries, which a chatty contact losing a file per batch
     produces, came to 16.5 KB. Fixed by dropping a batch's ID at delivery and testing that shape.
+
+---
+
+## Known bugs
+
+Full entries in [`bugs.md`](../../../Docs/Features/Secure%20Mode/bugs.md). Earlier forward-secrecy bugs
+(82b, 152, 156, 158, 159, 165, 181) are there too and not yet listed here.
+
+| # | Summary | Status |
+|---|---|---|
+| 194 | After a contact's identity key changes, our sends go to their old phone's prekeys: the new phone can't open them, and in `.forwardSecretNoPQ` the old phone can | Fixed 2026-11-03 (`release/v2.1.0`): `update(key:for:)` and `reset(identity:)` drop the contact's inbound prekeys, and a launch pass repairs contacts already stuck |
+| 243 | The exchange's first batch crosses Multipeer's unauthenticated encryption only, so a relay at the exchange reads its key IDs and can then match the bundles sealed to it | Open, needs a decision |
 
 ---
 
