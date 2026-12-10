@@ -1253,6 +1253,7 @@ with no "Later" (`decisions.md`, 2026-10-19).
 ### 3.3 Migration tests
 
 *Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record.*
+*2026-12-10: the tests for accounts are in `ACCOUNTS_REFACTOR_PLAN.md` §5, which reuses this section's fixture.*
 
 **Added 2026-11-03 at the owner's request.** These tests prove that moving from today's encryption to phrase-derived
 space keys loses nothing, with the lock on and with it off, on mock data. They are register C3's "data survives"
@@ -1919,6 +1920,8 @@ back after the old store is deleted, so the riskiest operation runs once and is 
 re-planned around the two lock types, the PIN pad and switch, PIN↔passphrase changes, and the conversion of a Secure
 Mode install; stage 7's step 16 guidance says what a PIN does not protect (§3.4) and how to use accounts. Not
 re-estimated.*
+*2026-12-10: re-planned in `ACCOUNTS_REFACTOR_PLAN.md` (proposed): nine stages, the move protocol, and the
+no-data-loss tests. The table below is the record.*
 
 | # | Stage | Ships | Weeks |
 |---|---|---|---|
