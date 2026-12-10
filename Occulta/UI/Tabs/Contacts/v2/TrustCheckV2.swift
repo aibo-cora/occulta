@@ -61,8 +61,9 @@ extension Contact {
                 self.showSheet = true
             } label: {
                 HStack(spacing: 11) {
-                    Image(systemName: "checkmark.shield")
+                    Image(systemName: "cross.fill")
                         .font(.system(size: 18))
+                        .foregroundStyle(Color.occultaDanger)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Trust Check")
                             .font(.system(size: 16, weight: .medium))
