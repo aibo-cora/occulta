@@ -326,7 +326,12 @@ size's number (stage 3 or 4, on the Simulator, Enclave blob sizes checked on the
 - Bug 120's across-images limit, with no fix known;
 - **when today's store and its code are retired** (raised 2026-11-28 by nobody-moves-until-they-act; *2026-12-08:
   whether it is ever retired, §3.4 conflict 5*). Until then every
-  install made before 2.1.0 that hasn't opted in keeps it, and every one that has keeps "Use an old PIN" (§3.1).
+  install made before 2.1.0 that hasn't opted in keeps it, and every one that has keeps "Use an old PIN" (§3.1). *2026-12-10, the
+  question as it now stands (§3.4, "Moving to the new store"):* every upgraded install keeps today's store file,
+  overwritten in place as its layers move, and an install nobody touches keeps its data there, with Bug 119's
+  exposure, for as long as the store exists; "Use an old PIN" no longer exists, since the lock screen checks today's
+  verifiers on every install. Retiring the store means either moving those untouched installs at that release, which
+  breaks "nothing moves" then, or keeping today's store and its code for good.
   Retiring it means doing something about those installs: required setup at that release, which brings back finding
   1 at a later moment, or the PIN path kept for good. ~~To be decided after 2.1.0 ships, with how many installs have
   opted in known.~~ *2026-12-03: decided while planning the release that follows 2.1.0, whatever its number; the app
@@ -1639,6 +1644,15 @@ depth stamps requirement 1 drops, through an absolute depth number:
   16 files: every contact list, picker and search, card import, the prekey and classification managers, and
   Secure Mode itself. The list screens are the Bug 25 / Bug 28 failure if one is missed.
 - `Group.members(atDepth:)`, 18 call sites, which requirement 5 replaces with one group row per depth.
+
+*2026-12-10, to re-read before the sweep (stage 2): requirement 5 and this second sweep were written for depths in the
+new store. Under accounts (§3.4) an account shows every row it decrypts and has no depth stamps, so a group belongs to
+the account it was created in, with no row per depth. Today's depth filter doesn't go away: it keeps running on today's
+store, for layers that haven't moved and for a moved decoy's link, which shows the shared contacts and groups at that
+decoy's depth (`isVisible(atDepth:)`, `Group.members(atDepth:)` on today's records). So the sweep has two targets: new-store
+callers, which list an account's rows with no depth, and the merged view at a moved decoy, which adds today's filtered
+records, edited as today edits them. Requirement 5's "one group row per depth" is replaced by this;
+item 24's check against the long-term slot's derivation is still to do as well.*
 
 Under the new storage a depth sees what decrypts under its own key, and the shared-key contacts the origin lists
 don't hide from it (spec §2, 2026-10-15). Every one of these callers
