@@ -2212,3 +2212,41 @@ could only be a collision, so about 0.5% of PINs are also refused per install: t
 derived with its own label from `r_U`, the device-unlock tier's random Keychain secret) falls below a threshold. Computed
 at each attempt, never stored; the same answer every time on one install; all three checks timed alike; setup refusals
 kept off the wrong-try counter. Cost: about 1 in 200 PIN choices refused for no visible reason.
+
+## Moving to the new store, 2026-12-10
+
+**Status:** Decided 2026-12-10 by the owner. Not built. Settles how upgraded installs reach accounts, the conversion of
+a Secure Mode install, and fresh installs (`PASSPHRASE_ROLLOUT.md` §3.4, "Moving to the new store"). Checked first by a
+walk through every starting state and action against six rules: the real layer never loses access; a decoy looks like a
+one-layer install to a live coercer; one image shows nothing beyond Bug 119; no data loss; nothing moves without the
+user; passphrases generated and unmatched credentials refused.
+
+**Context:** a passphrase picked by a coercer at a decoy of an install still on today's store could not become an
+account without taking the real layer's shared contacts. A passphrase that only locked left tells a live coercer could
+see ("Add another space", the store's format); the legacy space for this case brought back a second key format and a
+port of today's filter.
+
+**Decision** (today's store: the SwiftData store every install has now; the new store: the one-table store where each
+account's rows are sealed under a key derived from its PIN, passphrase or no lock):
+- Every 2.1.0 install creates the new store at first launch, with noise and no account. No data moves.
+- A layer moves when a lock is set or changed at it, PIN or passphrase, and only its own data moves. A moved decoy keeps
+  showing the shared contacts from today's store through a link kept in today's store, sealed under the decoy's key, so
+  the link disappears with today's store and never proves the decoy's depth.
+- Setting or changing the real layer's lock is the conversion, and it empties today's store completely: each decoy the
+  real user made moves when its PIN is typed, or is dropped; layers a coercer created are dropped (7d); decoys that
+  already moved need nothing. A partial conversion would leave depth structure proving a depth 0 existed.
+- Today's store is overwritten in place, never shrunk or deleted, until it is retired the same way everywhere.
+- "Erase this data" at a moved decoy also shreds its link; at a decoy still on today's store it asks for the PIN and
+  moves nothing into an empty account, leaving the real layer untouched, in place of today's full wipe.
+- The lock screen tries the new store and today's verifiers on every install, in the same time, with one wrong-try
+  counter, so every install gets the PIN/keyboard switch (gap 2 closed by a screen change, no data change).
+- A fresh 2.1.0 install has the new store only. "Add another space" replaces "Activate Secure Mode" on every install;
+  layers that exist keep working until they move.
+
+**Accepted:** every unlock about 1 s slower, on every install; a PIN change becomes a store rewrite with a progress
+screen; contacts a coercer made at a decoy that later moved stop showing at deeper decoys (a stated limit); upgraded
+installs keep today's store file until it is retired, which a fresh install doesn't have.
+
+**Not chosen:** a passphrase that only locks (A); the legacy space for this case (C).
+
+**Still open, needs a decision:** whether and when today's store is retired; Bug 120.

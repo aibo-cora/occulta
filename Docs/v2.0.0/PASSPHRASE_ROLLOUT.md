@@ -10,9 +10,11 @@ after 2.1.0 (below). Waiting on a measurement: the three listed below, each with
 Secure Mode's depths become independent spaces the user actually uses, each with its own contacts and its own lock,
 a PIN or a passphrase. Nested keys is not chosen. Decision 2 (direct derivation, §1.1) stands, and so do 9a/9b and
 11a. §3.4's conflicts 1, 3 and 6 belonged to nested keys and fall away. ~~Still open, needs a decision: conflict 2
-(a wrong try),~~ *conflict 2 decided the same day (below).* Still open, needs a decision: conflict 4 (gap 2 on untouched installs), 5 (retiring today's store), and §3.4's three accounts items (a
+(a wrong try),~~ *conflict 2 decided the same day (below).* ~~Still open, needs a decision: conflict 4 (gap 2 on untouched installs), 5 (retiring today's store), and §3.4's three accounts items (a
 passphrase at a decoy of an unconverted install, what converting a Secure Mode install does with the layers a
-coercer created, and whether a fresh 2.1.0 install can still activate today's nested Secure Mode).
+coercer created, and whether a fresh 2.1.0 install can still activate today's nested Secure Mode).~~ *2026-12-10:
+conflict 4 and the three accounts items are decided ("Moving to the new store", below). Still open, needs a decision:
+conflict 5, whether and when today's store is retired; and Bug 120.*
 
 **Decided 2026-12-09 by the owner: a credential that opens no account is refused** (`decisions.md`, "A credential
 that opens no account is refused, 2026-12-09"; §3.4 conflict 2):
@@ -44,6 +46,16 @@ that opens no account is refused, 2026-12-09"; §3.4 conflict 2):
   which would mark PIN users and read as pressure. Step 16's guidance says the same at more length.
 - **Guidance** (stage 7, step 16) recommends no pattern of lock types across accounts, and says that whichever
   account you would hand over needs a credential you can produce under stress.
+
+**Decided 2026-12-10 by the owner: moving to the new store** (§3.4; `decisions.md`, 2026-12-10). Every 2.1.0 install
+creates the new store at first launch with noise and no account. A layer moves when a lock is set or changed at it,
+only its own data; a moved decoy keeps showing the shared contacts through a link kept in today's store, sealed under
+its key. The conversion from depth 0 empties today's store completely: each decoy moves when its PIN is typed or is
+dropped, coercer-created layers are dropped. Today's store is overwritten in place, never shrunk or deleted. The lock
+screen tries the new store and today's verifiers on every install, in the same time, with one wrong-try counter, so
+every install gets the PIN/keyboard switch. A fresh install has the new store only; "Add another space" replaces
+"Activate Secure Mode" everywhere. Accepted: every unlock about 1 s slower; a PIN change rewrites the store; contacts a
+coercer made at a decoy that later moved stop showing at deeper decoys.
 
 **Decided 2026-12-10 by the owner: lock off and lock on under accounts** (§3.4; `decisions.md`, 2026-12-10). Lock off
 reseals the current account under the no-lock key and the app opens into it; lock on always locks the account you are
@@ -78,8 +90,8 @@ above)*:
   and 11a under nested keys; the 2026-11-28 gaps; the 2026-12-03 "Use an old PIN", "drop that layer", the store's
   retirement and stage 6's screens; §1.2, §1.3, §1.4's offer, §1.5's typo rule, §2.2, §3.1, §3.2's offer, §3.3, §5,
   §6's vault, §7; §8 items 7, 8, 21, 23, 25, 29 and 31; and the 2026-12-07 open item. §3.4 lists the six conflicts.
-- **Still open:** whether a fresh 2.1.0 install starts on the new store (§1.4) and can still activate today's
-  nested Secure Mode.
+- ~~**Still open:** whether a fresh 2.1.0 install starts on the new store (§1.4) and can still activate today's
+  nested Secure Mode.~~ *Decided 2026-12-10: it does, and it can't (§3.4).*
 
 **Decided 2026-10-19:**
 - 2, direct derivation;
@@ -556,6 +568,8 @@ depth's phrase in one sitting. **Decided 2026-10-19 by the owner (7d): dropped a
 ### 1.4 Installs with no lock
 
 *2026-12-08: the offer is superseded (summary); whether a fresh 2.1.0 install starts on the new store is open again.*
+*2026-12-10: decided. A fresh 2.1.0 install starts on the new store, and every upgraded install creates it, empty, at
+first launch (§3.4, "Moving to the new store").*
 
 **Changed 2026-11-28 (opt-in, §3.1):** for an install made before 2.1.0, option 1 below: it stays on today's store
 until the lock is turned on, which runs the migration then, to a phrase, with the old store kept until 4b's first
@@ -1426,17 +1440,72 @@ number pad and keyboard always on screen, which also closes gap 2 (summary).
   no pairing ("Add another space", 2026-12-03); duress is handing over an account, not a duress
   PIN that opens a prepared view; one identity key per install still links accounts through contacts (15b, a stated
   limit).
-- **Existing installs:** one without Secure Mode converts into one account when it chooses a passphrase. One with
+- ~~**Existing installs:** one without Secure Mode converts into one account when it chooses a passphrase. One with
   Secure Mode stays on today's store and nesting until the real user converts from depth 0, and then each decoy
   starts as an empty account. A coercer who picks a passphrase at a decoy before that gets a lock only, with no
   encryption, since the decoy can't take the real layer's contacts; an image could show that a passphrase was set
-  but the store never converted. **Open, needs a decision.**
+  but the store never converted. **Open, needs a decision.**~~ *Decided 2026-12-10: "Moving to the new store", below.*
 - ~~**Open, needs a decision:** what a credential that opens nothing does. §1.5 has a phrase that opens
   nothing open a new, empty space with no typo check; carried over to PINs, a mistyped PIN silently opens an empty
   account, and refusing it needs a verifier, which direct derivation doesn't have.~~ **Decided 2026-12-09:** refused
   when it opens no manifest row (item 28), which needs no verifier; accounts are created only from inside (summary).
   Found the same day: under the old rule anyone could type 7 words of their choosing and get an account, so
   generation was a default, not a guarantee.
+
+**Moving to the new store: decided 2026-12-10 by the owner** (`decisions.md`, "Moving to the new store, 2026-12-10").
+Settles items 2, 3 and 4 of the open list. Notation: *today's store* is the SwiftData store every install has now, under
+the device-bound local DB key; *the new store* is §1.5's one-table store, where each account's rows are sealed under
+`spaceKey` (the key `deriveSpaceKey` derives from the account's PIN, passphrase or no lock, spec §1.1); a *layer* is a
+depth of today's Secure Mode; *depth d* is the decoy a coercer is in.
+
+- **Every 2.1.0 install creates the new store at first launch**, with noise rows (item 21) and no account. No data
+  moves, so "nothing moves" holds; having both stores is then the same on every upgraded install and says nothing.
+- **A layer moves when a lock is set or changed at it,** PIN or passphrase. The user is present and typing the
+  credential, which direct derivation needs. Only that layer's own data moves:
+  - *No Secure Mode:* everything moves into one account.
+  - *A decoy at depth d:* the contacts it created (`originDepth = d`) move into its account. Its session keeps showing
+    the shared contacts it showed before, read from today's store with today's filter for depth d, through a **link**:
+    a small record kept in today's store, sealed under the decoy's `spaceKey`, naming depth d. At unlock the app tries
+    the derived key against today's store as well; when today's store is emptied the link goes with it, and the decoy
+    is a plain account. The link is never in the account's own rows, so the decoy's passphrase never proves it was
+    depth d ≥ 1 once today's store is gone.
+  - *The real layer (depth 0):* setting or changing its lock is **the conversion** (below).
+- **Today's store is overwritten, never shrunk or deleted.** Moved records are shredded in place (`secure_delete`, the
+  WAL checkpointed and truncated, item 26); the file keeps its size and stays on every upgraded install until a later
+  release retires it the same way everywhere (still open, below).
+- **The conversion, from depth 0, empties today's store completely** (item 3). The real layer's records move into the
+  real account. Each decoy the real user made moves when they type its PIN (it becomes a PIN account), or is dropped
+  with what it created. Layers a coercer created are dropped (7d). Decoys that already moved need nothing. Partial
+  conversion is not allowed: decoy verifiers, depth stamps and `coercerBaseDepth` left in today's store would prove a
+  depth 0 existed and has gone somewhere. Every decoy starts without the shared contacts, as accepted with accounts.
+- **What the coercer sees at a decoy that moves:** the same contacts, the real progress screen (paced to what the decoy
+  shows, not to the few records that move), the new store's screens ("Add another space", "Remove the lock", "Set a new
+  phrase", "Erase this data", "Forgot your phrase?", the refusal screen) working for real, and the unlock time of a
+  derivation. Photos of shared contacts are drawn at about 360 px there, as the new store stores them.
+- **"Erase this data" at a decoy:** at a decoy that moved, it erases the account and shreds its link, so the shared
+  contacts go from its view. At a decoy that hasn't moved, it asks for the PIN and does a move with nothing: an empty
+  account under that PIN, the decoy's own records shredded, the real layer untouched. Today's Erase All Data is a full
+  wipe from any depth (`Manager+App.swift`), which no longer runs on an upgraded install with Secure Mode.
+- **The lock screen tries both, on every install, in the same time:** a key derived through `deriveSpaceKey` against
+  the new store's manifest rows, and today's verifiers for layers still in today's store. One wrong-try counter. So
+  every install, untouched ones included, gets the new lock screen with its PIN/keyboard switch, which closes conflict 4
+  (gap 2) with a change to the screen and none to the data.
+- **A fresh 2.1.0 install** has the new store only (item 4). Nested Secure Mode is not offered there.
+- **"Activate Secure Mode" goes on every install** and "Add another space" replaces it; layers that already exist keep
+  working until they move.
+
+**Accepted with it** (2026-12-10):
+- Every unlock, on every install, takes about 1 s longer than today's PIN unlock: the lock screen can't know whether a
+  credential belongs to the new store, so it always runs the derivation.
+- Changing a PIN becomes a store rewrite with a progress screen.
+- A stated limit: contacts a coercer made at a decoy that later moved stop showing at deeper decoys, where
+  `originDepth` showed them before.
+- Upgraded installs keep today's store file, overwritten, until it is retired; a fresh install has none, which shows
+  only that the install is recent.
+
+**Not chosen for a passphrase at a decoy of an unconverted install:** a passphrase that only locks, with matching screens
+(A), which left "Add another space" and the store's format as tells; the legacy space for this case (C), which brought
+back a second key format and a port of today's filter onto the new store's rows.
 
 **Lock off and lock on under accounts: decided 2026-12-10 by the owner** (`decisions.md`, "Lock off and lock on under
 accounts, 2026-12-10"). 7a–7c of §1.3, as decided 2026-10-29, carried over to accounts.
@@ -1518,7 +1587,7 @@ included. Today's verifiers fall in under a second (Bug 119).
 3. ~~**A conversion started at a decoy, under nested keys.**~~ *Moot, 2026-12-09.* The real key sits in a device slot until the real user's
    next unlock, and by §1.1 an image taken then opens everything for good, even after a rewrap. So switching the real
    layer to a passphrase should reseal the whole store with a fresh chain, not only rewrap its slot.
-4. **Gap 2** (summary) is closed by the always-on switch only if installs nobody touched get the switch too, a UI
+4. *(Decided 2026-12-10: every install gets the new lock screen, §3.4.)* **Gap 2** (summary) is closed by the always-on switch only if installs nobody touched get the switch too, a UI
    change to "behaves exactly as today" that moves no data.
 5. **Retiring today's store.** With the PIN kept and nothing moving, installs nobody touches keep today's store, its
    code and Bug 119's exposure; the open item becomes whether it is ever retired.

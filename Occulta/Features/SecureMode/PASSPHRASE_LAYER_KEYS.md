@@ -218,6 +218,31 @@ as decided 2026-10-29 (D2) and as the next section writes it; `Q = s·G` gives n
 Under accounts (`Docs/v2.0.0/PASSPHRASE_ROLLOUT.md` §3.4), an account's lock is a PIN or a passphrase, and an install
 with no lock uses no credential. One function derives every space key:
 
+**Notation used in this section:**
+- `SE_priv`: the install's Secure Enclave private key (P-256). It is created inside the Enclave and never leaves it;
+  the app keeps only a CryptoKit blob (below) and asks the Enclave to use it.
+- `Q`: that key's public key.
+- `P`: a fixed public point built into the app, whose private key nobody knows (Bug 171's fix,
+  `Manager.Key.numsX963`). `ECDH(SE_priv, P)` can only be computed by this phone's Enclave.
+- `r_U`: 32 random bytes kept in the Keychain for the device-unlock tier, the existing `local.db.random.key.occulta`
+  item. *r* for random, *U* for the tier (`TierSecret.deviceUnlock`); the vault's tier secret is `r_B` (biometry) and
+  share staging's `r_S`.
+- `s`: the PBKDF2 output from the typed credential; `e`: the device term; `spaceKey`: the account's key that seals its
+  rows.
+
+**Keychain item and Enclave key are different things.**
+- `r_U` is a Keychain item: `kSecClassGenericPassword`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`
+  (`Key+Manager.swift`). iOS keeps the Keychain encrypted under keys the Secure Enclave guards, but reading the item on
+  an unlocked phone hands the 32 bytes themselves to the app, so code execution on that phone can read and take them.
+  It is never in a backup and never moves to another phone.
+- `SE_priv` is an Enclave key: the app never sees it, only the results of operations such as the ECDH with `P`. Code
+  execution on the phone can use it there but never take it away. The Enclave can't hold arbitrary secrets such as 32
+  random bytes, only keys it creates and operates on.
+- **The blob is not a public key.** CryptoKit's `dataRepresentation` (284 bytes on a Mac) is mainly the private key
+  wrapped under a key that never leaves that phone's Enclave, with metadata such as access control; Apple doesn't
+  document the format. It also carries `Q` in the clear (below). Handed back to CryptoKit, it lets the Enclave
+  unwrap the key internally and run the operation.
+
 ```swift
 enum Credential {
     case pin([UInt8])        // the digits as typed, each 0–9
