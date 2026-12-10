@@ -3,8 +3,9 @@
 //  Occulta
 //
 //  Carol imports Bob's card (`Docs/Features/Introduction Cards/SPEC.md` §6.3). Reached when a file the app
-//  recognises as a card arrives, from the share extension or the Import card button; a card is never opened
-//  from a chat (Q-04). What it shows comes from the card and the contacts' card states, never from the depth.
+//  recognises as a card arrives, from the share extension or the Import card button on a pending contact's
+//  details; a card is never opened from a chat (Q-04). What it shows comes from the card and the contacts' card
+//  states, never from the depth.
 //
 
 import SwiftUI
@@ -21,6 +22,8 @@ struct ContactOpenRequest: Identifiable, Equatable {
 struct CardImportSheet: View {
     /// The card's bytes, already shown to be a card by the router. Checked again here: the sheet trusts nothing.
     let data: Data
+    /// Set when opened from a contact's details: the card goes on that contact, and no other choice is offered.
+    var contactIdentifier: String? = nil
     /// Called once, when the sheet is done: with where to go next, or nil to just close.
     let onFinish: (ContactOpenRequest?) -> Void
 
@@ -112,7 +115,7 @@ struct CardImportSheet: View {
     private var importContent: some View {
         CardNotice(tone: .warn, IntroCardCopy.importWarning(name: self.chosenName))
 
-        if !self.entries.isEmpty {
+        if !self.entries.isEmpty && self.contactIdentifier == nil {
             Picker("", selection: self.$attachToExisting) {
                 Text("Existing contact").tag(true)
                 Text("New contact").tag(false)
@@ -120,7 +123,9 @@ struct CardImportSheet: View {
             .pickerStyle(.segmented)
         }
 
-        if self.attachesToExisting {
+        if self.contactIdentifier != nil {
+            // The contact was chosen by opening its details.
+        } else if self.attachesToExisting {
             self.contactPicker
         } else {
             TextField("Name", text: self.$newName)
@@ -207,7 +212,7 @@ struct CardImportSheet: View {
             self.onFinish(ContactOpenRequest(identifier: holder.identifier, focusCompose: false))
             return
         }
-        self.entries = visible.compactMap { profile in
+        self.entries = visible.filter { self.contactIdentifier == nil || $0.identifier == self.contactIdentifier }.compactMap { profile in
             let (status, card) = profile.statusAndCard
             let state = card ?? .empty
             switch (status, state) {

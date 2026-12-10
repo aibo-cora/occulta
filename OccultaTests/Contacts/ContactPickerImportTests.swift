@@ -2,7 +2,7 @@
 //  ContactPickerImportTests.swift
 //  OccultaTests
 //
-//  "Browse contacts" imports through `CNContactPickerViewController`, not `ContactAccessButton`. The button
+//  "Import contact" imports through `CNContactPickerViewController`, not `ContactAccessButton`. The button
 //  stopped offering a contact once the system had granted it, which kept the same one from being imported
 //  twice. The picker lists everything, so `ContactManager.importPicked` has to do that itself, and only against
 //  the contacts the current depth can see: a pick that vanished because of a contact hidden at this depth

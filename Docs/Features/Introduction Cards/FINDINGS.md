@@ -417,7 +417,7 @@ A card shared directly ends up in another app's storage. If it starts with an Oc
 - **How the app recognises it:** the bytes parse, and the card's own signature verifies under its domain-separation label (§2).
 - **How Carol imports it:**
   - through Occulta's share extension (`ShareExtension/`), which accepts generic data;
-  - or with an Import card button inside the app.
+  - or with an Import card button inside the app: in the contacts list's + menu, which attaches the card to an existing contact or a new one, and on a pending contact's details next to Create card, which attaches it to that contact (added 2026-12-08).
 
   There is no "Open in Occulta" from a chat.
 
