@@ -99,8 +99,39 @@ host with an Enclave (CLAUDE.md, "Secure Enclave and the test suite"). Stages 0 
 ### Stage 0. Groundwork (1.5–2 weeks)
 - **Builds:** the new store's SQLite layer (`secure_delete`, checkpoint after every shred, closed in the background so
   its `-wal` goes, item 26); the write-order test (item 23); the key cache in memory only (item 27); the measuring app
-  at the decided row size; PBKDF2 and Enclave timing on the spare phone; the fixture of §5.1.
-- **Exit:** the store layer's tests pass; the measurements set the PBKDF2 count and the row size.
+  at the decided row size; PBKDF2 and Enclave timing on the spare phone; the fixture of §5.1. From rollout §7.2's
+  stage 0, which this plan's first draft left out:
+  - the install-wide state table in the new store, so nothing install-wide stays in SwiftData (item 23);
+  - reads that fail loudly in today's store, so a field that won't open is an error and never an empty value
+    (register C1; principle 4 and M1 depend on it);
+  - a `VersionedSchema` baseline for today's store (register §G), so later changes to it are versioned migrations;
+  - the data-protection check (Bug 214): the entitlement already ships (`NSFileProtectionComplete`), so what is
+    left is a check on the spare phone that the new store file and its `-wal` carry the class.
+- **Exit:** the store layer's tests pass; the measurements set the PBKDF2 count and the row size; the file-protection
+  check passes on the spare phone.
+- **Tests added by these items:** a field that fails to open under today's key surfaces as an error at every read
+  site the move uses; today's store opens under the baseline schema with every frozen store file of §5.1 unchanged.
+
+### Stage 0b. Phrase entry and the setup ladder (1–1.5 weeks, alongside stage 0 or 1)
+Rollout §7.2's old stage 1, which this plan's first draft left out. It touches no store and no key, so it can run
+beside stages 0 and 1, and may ship earlier on Bug 92's export passphrase. The 1–1.5 weeks is §7.2's figure, set
+before the 2026-11-28 redesign of the entry screen, and is not re-estimated.
+- **Builds:**
+  - the phrase entry screen of rollout §2.2: in-app keys with letters no word continues with dimmed, the prefix
+    and word count in the pane's header, the word list once 16 or fewer words share the prefix, seven word slots
+    shown as dots, ↑ Up and Undo word, haptics, VoiceOver, and the rule that keeps the words out of screenshots and
+    screen recordings;
+  - the generator of §2.3: 7 words, rejection sampling in place of `% 7776`, the 4 hyphenated words skipped, as a
+    function separate from `generate(sharedKey:)`, which stays byte-identical;
+  - the setup ladder of §2.5: see the phrase, fill 2 gaps from 4 words, put the shuffled words in order, type it
+    unaided, each step passed before the next, and the "hear it" button.
+- **Used by:** stage 4's lock screen (the keyboard side of the switch), stage 5 (a passphrase chosen at lock on or
+  change, which needs the generate, show, ladder, write flow) and stage 7 ("Add another space").
+- **Exit:** the screens run on fixed phrases with no store behind them.
+- **Tests:** no key is enabled that no word continues; nothing commits on its own, so typing past a word's unique
+  prefix cannot spill into the next word; the colours and screens do not depend on the word or the phrase; the
+  generator's output is uniform over the list (sampled), has no hyphenated word and has 7 words;
+  `generate(sharedKey:)` still matches its recorded vectors.
 
 ### Stage 1. Credentials and keys (1–1.5 weeks)
 - **Builds:** `Credential`, `deriveSpaceKey(for:)` with its type tag, PBKDF2 count and the Enclave-bound term with
@@ -157,7 +188,7 @@ host with an Enclave (CLAUDE.md, "Secure Enclave and the test suite"). Stages 0 
 ### Stage 8. Copy and release (1 week, plus a phased release)
 - Step 11 and step 16 copy through counsel; TestFlight with seeded data (§5.9); a 7-day phased release.
 
-**Total: about 18–27 weeks, a guess.**
+**Total: about 18–27 weeks, a guess, with stage 0b alongside stage 0 or 1; about 19–29 if it runs after them.**
 
 ## 5. Tests that confirm no data loss
 

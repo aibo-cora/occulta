@@ -1924,7 +1924,7 @@ back after the old store is deleted, so the riskiest operation runs once and is 
 re-planned around the two lock types, the PIN pad and switch, PIN↔passphrase changes, and the conversion of a Secure
 Mode install; stage 7's step 16 guidance says what a PIN does not protect (§3.4) and how to use accounts. Not
 re-estimated.*
-*2026-12-10: re-planned in `ACCOUNTS_REFACTOR_PLAN.md` (proposed): nine stages, the move protocol, and the
+*2026-12-10: re-planned in `ACCOUNTS_REFACTOR_PLAN.md` (proposed): ten stages (0, 0b and 1 to 8; 0b is this table's stage 1), the move protocol, and the
 no-data-loss tests. The table below is the record.*
 
 | # | Stage | Ships | Weeks |
