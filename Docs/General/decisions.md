@@ -1300,6 +1300,8 @@ the share staging key.
 - **15c.** The keys graduation retires (the local DB key and its random component, which is shared with other
   tier U keys since Bug 171's fix, 2026-10-24; the Secure Mode PIN key; the
   vault key) aren't moved first. *(There is no graduation since 2026-10-29; they go at 4b's unlock, 2026-11-28.)*
+  *(2026-12-09: the random component, `r_U`, stays; the space keys use it. "One derivation for every lock type,
+  2026-12-09".)*
 - **15d.** Erase All Data deletes the share staging key, which stays a keychain item.
 
 **Why:**
@@ -1867,7 +1869,7 @@ who wants a classical pairing revokes the contact's key and exchanges again (`bu
 
 ## The passphrase is opt-in, 2026-11-28
 
-**Status:** Decided 2026-11-28 by the owner, one item at a time, in the UX review (`Docs/v2.0.0/PASSPHRASE_UX_REVIEW.md` §F and §G, PR #220). Not built. Reverses decision 10 ("Phrase setup is required at the first unlock after the update", above) and the forced migration of `PASSPHRASE_ROLLOUT.md` §3.1 and §3.2; extends decision 5.
+**Status:** *Superseded 2026-12-08 ("Two lock types, and nothing moves", below): nothing moves, and the offer goes.* Decided 2026-11-28 by the owner, one item at a time, in the UX review (`Docs/v2.0.0/PASSPHRASE_UX_REVIEW.md` §F and §G, PR #220). Not built. Reverses decision 10 ("Phrase setup is required at the first unlock after the update", above) and the forced migration of `PASSPHRASE_ROLLOUT.md` §3.1 and §3.2; extends decision 5.
 
 **Context:** the forced setup held every lock user at a four-step ladder at whatever moment the first unlock came, Secure Mode users with K+1 phrases in one sitting, then deleted the old store, so a phrase forgotten soon after lost that space for good (UX review, finding 1, Critical).
 
@@ -1975,9 +1977,14 @@ review still listed as open, needs a decision, after 2026-11-29.
   leaves the old store and the real layer, which the real PIN still opens; a drop at the real depth migrates every
   other layer and leaves the dropped layer's rows untouched.
 - *A file refused in the wrong space (UX finding 15):* Occulta keeps no copy, as since Bug 101; a refusal never
-  deletes an original outside the app's container. The refusal screen offers "Save a copy to Files" for every
+  deletes an original outside the app's container. ~~The refusal screen offers "Save a copy to Files" for every
   refused file in every space: the still-sealed bytes, to a place the user picks. It covers a file sent by AirDrop
-  straight into Occulta, of which there is no other copy.
+  straight into Occulta, of which there is no other copy.~~ *Reversed 2026-12-08 by the owner:* no "Save a copy to
+  Files". The channel that delivered a file (Messages, Mail, Files and the like) keeps the original, so the right
+  space opens it from there. A file AirDropped straight into Occulta, or queued at the lock screen from a source
+  that kept nothing, and refused in the wrong space is lost when iOS's Inbox copy is cleared; the sender resends it,
+  and an AirDrop sender is in range by definition. A stated limit. It also drops the only path that writes sealed
+  Occulta files into Files.
 - *The phrase key (15a, reversed):* the per-install Enclave key of the `ECDH(d, P)` term is a CryptoKit Enclave
   blob in the app container beside the store, as pair keys and prekeys are, not a keychain item. It is created with
   the store: at first launch on an install made on 2.1.0, at opt-in on an older one. Nothing of it outlives the app,
@@ -2029,3 +2036,217 @@ press-and-hold reveal; detecting the keyboard layout; "Show new words"; closing 
 
 **Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary, §2.2, §3.1, §3.3, §5, §6 (15a, 15b) and §8, items 8, 24, 30
 and 31; `PASSPHRASE_UX_REVIEW.md` §F.
+
+## Two lock types, and nothing moves, 2026-12-08
+
+**Status:** Decided 2026-12-08 by the owner. Not built. The mechanism was open (`PASSPHRASE_ROLLOUT.md` §3.4);
+*decided 2026-12-09: accounts ("Secure Mode becomes accounts, 2026-12-09", below).*
+
+**Context:** The opt-in migration of 2026-11-28 kept producing traces when it started at a decoy: the old store
+beside the new one, and a decoy that empties in front of the coercer who migrated it (rollout §3.1, 2026-12-07).
+Each fix opened another gap, and the legacy space proposed to close both was judged too complex.
+
+**Decision:**
+- Nothing moves at the update or on its own. An install upgraded to 2.1.0 behaves exactly as it does today.
+- Two lock types, both kept: a PIN, a simple way to keep out prying eyes, and a passphrase, which encrypts. The PIN is
+  not retired.
+- The opt-in offer (Migrate Now, Remind me Later, Dismiss) goes. Turning the PIN off offers the passphrase, and the
+  next lock setup lets the user choose a PIN or a passphrase. The passphrase is offered only where no PIN is set.
+- Secure Mode works the same at every depth: turning a layer's PIN off offers the same choice. The real layer never
+  loses access.
+
+**Not chosen:** the 2026-12-07 legacy space (too complex); two modes where switching moves what you see and erases
+the rest (a coerced switch at a decoy destroys the real layer); a passphrase as a gate only, as the whole design (no
+gain over a PIN).
+
+**Open, needs a decision:** the mechanism, between nested keys (keys follow today's nesting; reverses decision 2's
+direct derivation) and accounts (Secure Mode's depths become independent spaces the user uses; existing Secure Mode
+installs stay as today until the real user converts). Also open: whether a fresh 2.1.0 install starts on the new
+store and can still activate today's nested Secure Mode.
+
+**Found the same day, each open, needs a decision** (`PASSPHRASE_ROLLOUT.md` §3.4): "Erase this data" at a decoy
+under nested keys would delete the real layer's shared contacts or leave them showing; a PIN lock needs a wrong try,
+which §1.5's "no typo check" rules out; a conversion started at a decoy leaves images that open everything, so the
+real layer's switch to a passphrase should reseal; gap 2 closes only if untouched installs get the PIN/keyboard
+switch; today's store may never be retired; nested keys brings back "adding a depth shows across images". A
+6-digit PIN protects nothing against code execution under decision 16's construction.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4; every affected item is marked where it is.
+
+## Secure Mode becomes accounts, 2026-12-09
+
+**Status:** Decided 2026-12-09 by the owner. Not built. Settles the mechanism left open on 2026-12-08
+(`PASSPHRASE_ROLLOUT.md` §3.4).
+
+**Context:** Two candidates met the 2026-12-08 constraints. Nested keys kept today's decoys, which show the real
+layer's contacts, by deriving each depth's key one way from the depth above. That made every layer only as safe as
+the real layer's lock, let two credentials show their order and a middle decoy count the depths below it, needed key
+slots against decision 2, and conflicted with "Erase this data" at a decoy.
+
+**Decision:** Accounts. Secure Mode's depths become independent spaces (§1.5) the user actually uses: each account
+has its own contacts, pairings and prekeys, its own vault, and its own lock, a PIN or a passphrase, from which its key
+is derived directly. No account shows another's. Under duress the user hands over whichever account they choose.
+There is no account list or switcher: the user switches by locking and typing another credential, and any account
+can create another without keeping a record of it. Decision 2 (direct derivation), 9a/9b and 11a stand.
+
+**Accepted with it:** each account fills only by being used (exchanges made in it, or contacts added by hand with no
+pairing); duress is handing over an account, not a
+duress PIN that opens a prepared view; a PIN account is no protection against code execution and can be found by
+trying every PIN; one identity key per install still links accounts through contacts (15b, a stated limit);
+because nothing moves, a Secure Mode install stays on today's store and Bug 119's exposure until the real user
+converts, and converting starts every decoy as an empty account.
+
+**Not chosen:** nested keys (kept in §3.4 as the record).
+
+**Open, needs a decision** (`PASSPHRASE_ROLLOUT.md` §3.4): what a credential that opens nothing does, given a PIN
+needs a wrong try; whether installs nobody touched get the PIN/keyboard switch; whether today's store is ever
+retired; what a passphrase picked at a decoy of an unconverted install does (a lock only, with no encryption, is
+the candidate); what converting a Secure Mode install does with the layers a coercer created (7d); whether a fresh
+2.1.0 install can still activate today's nested Secure Mode.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary and §3.4.
+
+## A credential that opens no account is refused, 2026-12-09
+
+**Status:** Decided 2026-12-09 by the owner. Not built. Settles conflict 2 of `PASSPHRASE_ROLLOUT.md` §3.4 and
+reverses two rules of 2026-10-29.
+
+**Context:** Under §1.5, a valid phrase that opened nothing opened a new, empty space. So anyone could type 7 list
+words of their own choosing and get an account under them: generation was a default, not a guarantee, and people
+pick memorable sequences that a guesser built on human choices finds early. The same rule meant a mistyped PIN
+silently opened an empty account, with no wrong try and no lockout.
+
+**Decision:**
+- A PIN or a passphrase whose key opens no manifest row (rollout §8, item 28) is refused, with the same message and
+  wait on every install. Wrong tries get today's escalating waits, from one attempt counter for the whole install. No
+  erase after wrong tries, which a coercer could trigger.
+- Accounts are created only from inside an account, through "Add another space", which generates the phrase. Typed
+  words never become an account.
+- Erase keeps the account's manifest row, so the account's credential still opens it.
+- A short list of common PINs is refused at setup (repeated and sequential digits, likely years and the like), as iOS
+  does for its passcode. It is against guessing at the lock screen, not against code execution, which tries every PIN.
+- Guidance recommends no pattern of lock types across accounts, and says whichever account you would hand over needs a
+  credential you can produce under stress.
+
+**Reversed:** "A valid phrase that decrypts nothing is a new, empty space" and "No typo check" (2026-10-29), and the
+erase copy's "there is no wrong try" (2026-12-03). Still no checksum and no retype.
+
+**Added the same day, at the owner's request: the app says why a PIN is weaker.** Wherever the user chooses between a
+PIN and a passphrase, and in Settings under the current lock, one short line per choice says what it protects against:
+a PIN keeps out someone who picks up the phone, not someone with forensic tools, who can try every PIN; a passphrase
+can't be guessed even with those tools, and can't be recovered if forgotten. The same words on every install and in
+every account, naming no coercion, duress, accounts or hidden data; the wording goes through the copy sweep and counsel
+(`PASSPHRASE_ROLLOUT.md` summary). No warning at unlock and no prompt to switch.
+
+**Not chosen:** user-chosen passphrases (the app can't tell a decoy account from the real one, so the weakness would
+reach the real account); a strength check on typed phrases (strength belongs to how a phrase was chosen, and an
+attacker's guessing model beats any check on the phone); a checksum word (rejected 2026-10-29, and no help for PINs).
+
+**Why it costs nothing in deniability:** a random credential is refused on every install, as it used to open an
+empty space on every install; manifest rows look like noise rows, so nothing counts accounts; testing a guess against
+a manifest row is the same test as opening any row, so an offline attacker gains nothing.
+
+**Full reasoning:** `PASSPHRASE_ROLLOUT.md` summary, §1.5 and §3.4.
+
+## One derivation for every lock type, 2026-12-09
+
+**Status:** Decided 2026-12-09 by the owner. Not built. Written into `PASSPHRASE_LAYER_KEYS.md` §1.1.
+
+**Context:** Under accounts an account's lock is a PIN or a passphrase, and an install with no lock uses no credential.
+The spec had a derivation only for phrases.
+
+**Decision:** One function, `deriveSpaceKey(for: Credential)`, where `Credential` is a PIN's digits, a phrase's word
+indices, or none. Its input is a one-byte type tag followed by the values in a fixed encoding, so no two types
+collide. Every type goes through the same salt, the same PBKDF2 count, the same `ECDH(SE_priv, P)` term with the
+ML-KEM secret on iOS 26+, and the same HKDF, so unlock time doesn't show the lock type. The lock screen passes the
+type it knows from the number pad or keyboard; nothing is parsed from a `String`, which also lets the credential's
+bytes be overwritten after use. Unlock and "Add another space" use the same call. A test vector per type pins it.
+
+**Not chosen:** a `String` argument, which would parse words back into indices inside the derivation and guess the
+type from the characters.
+
+~~**Open, needs a decision:** whether the space key keeps the Keychain tier secret that today's Enclave-bound keys mix
+in. 15a's reversal (2026-12-03) keeps the store's keys from outliving the app, and a Keychain item outlives it.~~
+**Decided the same day by the owner: kept.** The space key takes today's Enclave-bound term as it is: the Enclave ECDH
+against P, the tier U secret `r_U` and, on iOS 26+, the Enclave ML-KEM secret, on every iOS version (as Bug 171's D1).
+- *Why:* a CryptoKit Enclave blob holds its public key Q in the clear (seen on a Mac, 284 bytes; not yet checked on an
+  iPhone), so anyone with the app's files has Q, and a future quantum computer gets the device term from it. Below iOS
+  26, `r_U`, in the Keychain, keeps PIN and no-lock accounts out of that attacker's reach when they lack the Keychain.
+  A passphrase account holds without it: everything under it is symmetric. The cost is one input to an existing call.
+- *`r_U` is reused,* never created for an account or for the new store: every install has it from first launch, so it
+  dates only the install. 15c is amended so it is not retired at the conversion. Its loss is the loss of every space,
+  as it is today's store's.
+- *Backups:* the new store, its `-wal` and the Enclave blob are excluded, as today's stores are.
+- *The PIN is part of the key* on the new store, not only a check: code execution has to try up to 10⁶ PINs through
+  PBKDF2, where today it cracks the verifiers in under a second. An upgraded install nobody touched keeps the check-only
+  PIN.
+
+**Also fixed in the spec:** §1's code block still showed the Enclave term as `ECDH(SE_priv, Q)` with `Q = s·G`, which
+gives no device binding (Bug 171); it is marked superseded by `ECDH(SE_priv, P)`, as decided 2026-10-29.
+
+## Lock off and lock on under accounts, 2026-12-10
+
+**Status:** Decided 2026-12-10 by the owner. Not built. Carries 7a–7c (2026-10-29) over to accounts
+(`PASSPHRASE_ROLLOUT.md` §3.4).
+
+**Context:** Today `disablePIN(at:)` lowers the gate at the current depth and keeps every verifier, and the app opens
+there; `reEnablePIN` routes a known PIN to its depth, so the real PIN typed in the re-enable sheet returns to depth 0.
+Under accounts, routing at lock on would leave the account that had no lock behind without any credential, unreachable
+while the lock is on and sharing the one no-lock key with whatever account next turns its lock off.
+
+**Decision:**
+- Lock off reseals the current account under the no-lock key (`deriveSpaceKey(.none)`), and the app opens into it at
+  launch, with one warning the same everywhere. No other account can be reached until the lock is on again.
+- Lock on always locks the account you are in with the new PIN or passphrase, and never routes. Other accounts are
+  reached only from the lock screen. An account with no lock exists only while the install's lock is off, and there is
+  never more than one.
+- A PIN at lock on that already opens another account is refused with the common-PIN message and timing. Passphrases
+  are generated and never collide. A coercer's new PIN at a decoy becomes that account's lock, as today.
+- The real user's way back after a coercer turned the lock off: turn the lock on in that account with a new credential,
+  lock, and type the real credential at the lock screen. Two steps where today has one.
+
+**Not chosen:** routing at lock on, as today, which leaves an account with no credential behind.
+
+**Decided the same day by the owner: a random refusal set.** A refused PIN that isn't on the public common-PIN list
+could only be a collision, so about 0.5% of PINs are also refused per install: those whose HMAC under `k_refuse` (a key
+derived with its own label from `r_U`, the device-unlock tier's random Keychain secret) falls below a threshold. Computed
+at each attempt, never stored; the same answer every time on one install; all three checks timed alike; setup refusals
+kept off the wrong-try counter. Cost: about 1 in 200 PIN choices refused for no visible reason.
+
+## Moving to the new store, 2026-12-10
+
+**Status:** Decided 2026-12-10 by the owner. Not built. Settles how upgraded installs reach accounts, the conversion of
+a Secure Mode install, and fresh installs (`PASSPHRASE_ROLLOUT.md` §3.4, "Moving to the new store"). Checked first by a
+walk through every starting state and action against six rules: the real layer never loses access; a decoy looks like a
+one-layer install to a live coercer; one image shows nothing beyond Bug 119; no data loss; nothing moves without the
+user; passphrases generated and unmatched credentials refused.
+
+**Context:** a passphrase picked by a coercer at a decoy of an install still on today's store could not become an
+account without taking the real layer's shared contacts. A passphrase that only locked left tells a live coercer could
+see ("Add another space", the store's format); the legacy space for this case brought back a second key format and a
+port of today's filter.
+
+**Decision** (today's store: the SwiftData store every install has now; the new store: the one-table store where each
+account's rows are sealed under a key derived from its PIN, passphrase or no lock):
+- Every 2.1.0 install creates the new store at first launch, with noise and no account. No data moves.
+- A layer moves when a lock is set or changed at it, PIN or passphrase, and only its own data moves. A moved decoy keeps
+  showing the shared contacts from today's store through a link kept in today's store, sealed under the decoy's key, so
+  the link disappears with today's store and never proves the decoy's depth.
+- Setting or changing the real layer's lock is the conversion, and it empties today's store completely: each decoy the
+  real user made moves when its PIN is typed, or is dropped; layers a coercer created are dropped (7d); decoys that
+  already moved need nothing. A partial conversion would leave depth structure proving a depth 0 existed.
+- Today's store is overwritten in place, never shrunk or deleted, until it is retired the same way everywhere.
+- "Erase this data" at a moved decoy also shreds its link; at a decoy still on today's store it asks for the PIN and
+  moves nothing into an empty account, leaving the real layer untouched, in place of today's full wipe.
+- The lock screen tries the new store and today's verifiers on every install, in the same time, with one wrong-try
+  counter, so every install gets the PIN/keyboard switch (gap 2 closed by a screen change, no data change).
+- A fresh 2.1.0 install has the new store only. "Add another space" replaces "Activate Secure Mode" on every install;
+  layers that exist keep working until they move.
+
+**Accepted:** every unlock about 1 s slower, on every install; a PIN change becomes a store rewrite with a progress
+screen; contacts a coercer made at a decoy that later moved stop showing at deeper decoys (a stated limit); upgraded
+installs keep today's store file until it is retired, which a fresh install doesn't have.
+
+**Not chosen:** a passphrase that only locks (A); the legacy space for this case (C).
+
+**Still open, needs a decision:** whether and when today's store is retired; Bug 120.
