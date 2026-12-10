@@ -45,6 +45,12 @@ that opens no account is refused, 2026-12-09"; §3.4 conflict 2):
 - **Guidance** (stage 7, step 16) recommends no pattern of lock types across accounts, and says that whichever
   account you would hand over needs a credential you can produce under stress.
 
+**Decided 2026-12-10 by the owner: lock off and lock on under accounts** (§3.4; `decisions.md`, 2026-12-10). Lock off
+reseals the current account under the no-lock key and the app opens into it; lock on always locks the account you are
+in and never routes; other accounts are reached only from the lock screen. A PIN at lock on that opens another account
+is refused with the common-PIN message. Open, needs a decision: a stable random refusal set per install to hide that
+collision (§3.4).
+
 **Decided 2026-12-09 by the owner: one derivation for every lock type** (`decisions.md`, "One derivation for every
 lock type, 2026-12-09"; spec §1.1). One function takes a typed credential, a PIN's digits, a phrase's word indices or
 none, tags it, and runs the same PBKDF2, Enclave term and HKDF for all three, so unlock time doesn't show the lock
@@ -461,7 +467,8 @@ writing the migrated data to a new store file and removing the old store only af
 
 ### 1.3 The coercion gate under phrases
 
-*Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record.*
+*Superseded 2026-12-08; accounts chosen 2026-12-09 (§3.4); kept as the record. 2026-12-10: 7a–7c as decided
+2026-10-29 carry over to accounts (§3.4, "Lock off and lock on under accounts").*
 
 Today the user chooses the PIN. Two coercion paths depend on that, and so does an absolute depth number.
 
@@ -494,7 +501,8 @@ identifies duress.
   lock-on does, so there is nothing to make identical.
   - *2026-12-03, the controls (UX finding 10; `decisions.md`, 2026-12-03):* two actions, not a switch: **"Remove the
     lock"** and **"Set a new phrase"**, each stating its cost ("The old phrase will stop working", "You will learn 7
-    new words"). After a new phrase the screen says the previous one now opens an empty space. The reseal shows
+    new words"). After a new phrase the screen says the previous one now opens an empty space *(2026-12-09: it is
+    refused instead, summary)*. The reseal shows
     progress and can't be cancelled. The same words at every space and on every install.
 - **7d: migration only.** The old store's PIN list and `coercerBaseDepth` still name coercer-created layers, so
   they are dropped at setup with the contacts they created. After migration a coercer-created space is just
@@ -1429,6 +1437,47 @@ number pad and keyboard always on screen, which also closes gap 2 (summary).
   when it opens no manifest row (item 28), which needs no verifier; accounts are created only from inside (summary).
   Found the same day: under the old rule anyone could type 7 words of their choosing and get an account, so
   generation was a default, not a guarantee.
+
+**Lock off and lock on under accounts: decided 2026-12-10 by the owner** (`decisions.md`, "Lock off and lock on under
+accounts, 2026-12-10"). 7a–7c of §1.3, as decided 2026-10-29, carried over to accounts.
+- **Lock off** reseals the current account under the no-lock key, `deriveSpaceKey(.none)` (spec §1.1), and the app
+  opens into it at launch. One warning, the same everywhere: anyone who opens Occulta will see this data. There is no
+  lock screen while the lock is off, so no other account can be reached until it is turned on again (7b).
+- **Lock on always locks the account you are in** with the new PIN or passphrase (7c). It never routes to another
+  account, as today's `reEnablePIN` does with a known PIN. So an account with no lock exists only while the install's
+  lock is off, there is never more than one, and nothing is ever left without a credential while the lock is on.
+- **Other accounts are reached only from the lock screen.**
+- **A PIN at lock on that already opens another account is refused** with the message the common-PIN list uses ("This
+  PIN is too easy to guess. Choose another."), with the same timing; nothing about the current account changes.
+  Passphrases are generated and never collide.
+- **Today's coercion acceptance carries over:** a coercer's new PIN at a decoy becomes that account's lock, as Bugs 37
+  and 221 made it.
+
+**The flows:**
+1. *One-layer install:* lock on, lock off (the account opens at launch with no credential), lock on again (resealed
+   under the new credential).
+2. *A coercer turns the lock off at decoy X; the real user gets back:* the app opens into X. Alone, the real user turns
+   the lock on in X and sets a new PIN or passphrase for X, locks (Lock now, or relaunch), and types the real credential
+   at the lock screen. X keeps the new credential, as a decoy whose credential the user knows, or the user erases it
+   from inside. Today's one step (the real PIN in the re-enable sheet) becomes two.
+3. *The coercer comes back:* the lock screen, as today after the real user re-enabled the lock; the user gives X's new
+   credential or another decoy's. If the coercer had turned the lock on with their own PIN or a passphrase, X carries
+   it, and the real credential still opens the real account.
+4. *An upgraded Secure Mode install on today's store:* lock off at decoy X lowers the gate there, as today, and moves
+   nothing. Lock on at X is "a lock set", so X's own contacts move into an account under the new credential, with its
+   link to today's store for the shared ones. The real PIN then reaches depth 0 through today's verifiers.
+5. *The real user turns their own lock off:* the real account opens at launch with no credential, by their choice, and
+   decoys can't be reached until the lock is on again; lock on gives the real account a new credential.
+
+**Open, needs a decision: a PIN refused at lock on that isn't on the common list.** The list is fixed in code and the
+repo is public, so a refused PIN that isn't on it can only be a collision with another account's PIN: about one chance
+in 10⁶ per account per try, but a clean signal when it happens. *Proposed 2026-12-10:* also refuse a stable random set of
+about 0.5% of PINs per install, a PIN refused when `HMAC(install secret, 0x01 ‖ digits)` falls below a threshold, so a
+collision hides among about 5,000 ordinary refusals. Setup refusals don't count against the wrong-try counter, so a
+random refusal costs an honest user nothing and a collision looks the same; probing at setup by hand is slow (the PIN
+typed twice and about 1 s of PBKDF2 per try), and probing by code execution tries every PIN offline anyway. The cost:
+about 1 in 200 PIN choices is refused for no visible reason. Step 16's guidance also says to give X a new PIN, not
+one used elsewhere.
 
 **A PIN against an examiner, in both.** Decision 16's construction puts the Enclave in no guess: its term is a
 constant, so after one Enclave call on the phone, 10^6 PINs are tried offline through PBKDF2. At the target of about

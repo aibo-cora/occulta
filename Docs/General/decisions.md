@@ -2183,3 +2183,30 @@ against P, the tier U secret `r_U` and, on iOS 26+, the Enclave ML-KEM secret, o
 
 **Also fixed in the spec:** §1's code block still showed the Enclave term as `ECDH(SE_priv, Q)` with `Q = s·G`, which
 gives no device binding (Bug 171); it is marked superseded by `ECDH(SE_priv, P)`, as decided 2026-10-29.
+
+## Lock off and lock on under accounts, 2026-12-10
+
+**Status:** Decided 2026-12-10 by the owner. Not built. Carries 7a–7c (2026-10-29) over to accounts
+(`PASSPHRASE_ROLLOUT.md` §3.4).
+
+**Context:** Today `disablePIN(at:)` lowers the gate at the current depth and keeps every verifier, and the app opens
+there; `reEnablePIN` routes a known PIN to its depth, so the real PIN typed in the re-enable sheet returns to depth 0.
+Under accounts, routing at lock on would leave the account that had no lock behind without any credential, unreachable
+while the lock is on and sharing the one no-lock key with whatever account next turns its lock off.
+
+**Decision:**
+- Lock off reseals the current account under the no-lock key (`deriveSpaceKey(.none)`), and the app opens into it at
+  launch, with one warning the same everywhere. No other account can be reached until the lock is on again.
+- Lock on always locks the account you are in with the new PIN or passphrase, and never routes. Other accounts are
+  reached only from the lock screen. An account with no lock exists only while the install's lock is off, and there is
+  never more than one.
+- A PIN at lock on that already opens another account is refused with the common-PIN message and timing. Passphrases
+  are generated and never collide. A coercer's new PIN at a decoy becomes that account's lock, as today.
+- The real user's way back after a coercer turned the lock off: turn the lock on in that account with a new credential,
+  lock, and type the real credential at the lock screen. Two steps where today has one.
+
+**Not chosen:** routing at lock on, as today, which leaves an account with no credential behind.
+
+**Open, needs a decision:** a refused PIN that isn't on the public common-PIN list can only be a collision. Proposed: a
+stable random set of about 0.5% of PINs refused per install, from an HMAC under an install secret, with setup
+refusals kept off the wrong-try counter, so a collision hides among ordinary refusals.
