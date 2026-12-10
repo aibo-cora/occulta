@@ -48,8 +48,8 @@ that opens no account is refused, 2026-12-09"; §3.4 conflict 2):
 **Decided 2026-12-10 by the owner: lock off and lock on under accounts** (§3.4; `decisions.md`, 2026-12-10). Lock off
 reseals the current account under the no-lock key and the app opens into it; lock on always locks the account you are
 in and never routes; other accounts are reached only from the lock screen. A PIN at lock on that opens another account
-is refused with the common-PIN message. Open, needs a decision: a stable random refusal set per install to hide that
-collision (§3.4).
+is refused with the common-PIN message. A stable random refusal set per install (about 0.5% of PINs, from an HMAC under
+a key derived from `r_U`, the device-unlock tier's Keychain secret) hides that collision (§3.4).
 
 **Decided 2026-12-09 by the owner: one derivation for every lock type** (`decisions.md`, "One derivation for every
 lock type, 2026-12-09"; spec §1.1). One function takes a typed credential, a PIN's digits, a phrase's word indices or
@@ -1469,7 +1469,7 @@ accounts, 2026-12-10"). 7a–7c of §1.3, as decided 2026-10-29, carried over to
 5. *The real user turns their own lock off:* the real account opens at launch with no credential, by their choice, and
    decoys can't be reached until the lock is on again; lock on gives the real account a new credential.
 
-**Open, needs a decision: a PIN refused at lock on that isn't on the common list.** The list is fixed in code and the
+~~**Open, needs a decision: a PIN refused at lock on that isn't on the common list.**~~ *Decided 2026-12-10 by the owner: the random set below is adopted, and computed as follows.* The list is fixed in code and the
 repo is public, so a refused PIN that isn't on it can only be a collision with another account's PIN: about one chance
 in 10⁶ per account per try, but a clean signal when it happens. *Proposed 2026-12-10:* also refuse a stable random set of
 about 0.5% of PINs per install, a PIN refused when `HMAC(install secret, 0x01 ‖ digits)` falls below a threshold, so a
@@ -1478,6 +1478,26 @@ random refusal costs an honest user nothing and a collision looks the same; prob
 typed twice and about 1 s of PBKDF2 per try), and probing by code execution tries every PIN offline anyway. The cost:
 about 1 in 200 PIN choices is refused for no visible reason. Step 16's guidance also says to give X a new PIN, not
 one used elsewhere.
+
+**How the refusal set is computed (decided 2026-12-10).** Nothing is stored; it is computed at each lock-setup attempt.
+Notation: `r_U` is the random 32-byte secret kept in the Keychain for the device-unlock tier, the one the space keys
+already mix in (spec §1.1); `k_refuse` is a key derived from it for this one purpose; `0x01 ‖ digits` is the PIN's
+input as the space-key derivation encodes it (a type byte, then one byte per digit).
+
+```
+k_refuse     = HKDF-SHA256(IKM: r_U, info: "occulta-pin-refusal-v1")      derived on demand, never stored
+refused(pin) = pin is on the common-PIN list in code
+            or the first two bytes of HMAC-SHA256(k_refuse, 0x01 ‖ digits), read as a number, are below 328   (≈0.5%)
+            or deriveSpaceKey(.pin(digits)) opens a manifest row          (a collision with another account)
+```
+
+- **Install-wide and stable:** one `r_U` per install, so the same PIN always gets the same answer there, and nothing
+  per account exists to count. `r_U` survives a reinstall and is device-only, so a new phone gets a new set.
+- **Same timing:** all three checks run on every attempt, in the same order, before the answer shows; the PBKDF2 run in
+  the third (about 1 s) dominates.
+- **Writes nothing:** no wrong-try count and no record of refused PINs.
+- **Who can compute the set:** whoever holds `r_U`, which means code execution on the phone and the Keychain. That
+  examiner tries every PIN offline anyway. Without the Keychain, a collision can't be told from a random refusal.
 
 **A PIN against an examiner, in both.** Decision 16's construction puts the Enclave in no guess: its term is a
 constant, so after one Enclave call on the phone, 10^6 PINs are tried offline through PBKDF2. At the target of about

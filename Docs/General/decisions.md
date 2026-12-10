@@ -2207,6 +2207,8 @@ while the lock is on and sharing the one no-lock key with whatever account next 
 
 **Not chosen:** routing at lock on, as today, which leaves an account with no credential behind.
 
-**Open, needs a decision:** a refused PIN that isn't on the public common-PIN list can only be a collision. Proposed: a
-stable random set of about 0.5% of PINs refused per install, from an HMAC under an install secret, with setup
-refusals kept off the wrong-try counter, so a collision hides among ordinary refusals.
+**Decided the same day by the owner: a random refusal set.** A refused PIN that isn't on the public common-PIN list
+could only be a collision, so about 0.5% of PINs are also refused per install: those whose HMAC under `k_refuse` (a key
+derived with its own label from `r_U`, the device-unlock tier's random Keychain secret) falls below a threshold. Computed
+at each attempt, never stored; the same answer every time on one install; all three checks timed alike; setup refusals
+kept off the wrong-try counter. Cost: about 1 in 200 PIN choices refused for no visible reason.
