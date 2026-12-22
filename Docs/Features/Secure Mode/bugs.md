@@ -16533,6 +16533,8 @@ routes, refusal of unstrippable and animated images, and a non-image round trip.
 
 ### Still open, needs a decision
 
+Options and recommendations: `Docs/General/decisions.md`, "Attachment metadata and file names: what is still open, 2026-12-22".
+
 - **Video** is sealed with its metadata, location included, by both routes. It is streamed into the sealed file so that no plaintext
   is written. `AVAssetExportSession` can drop location metadata, but it writes its output to a file, which would be plaintext on
   disk. Two ways without that, neither tried: overwrite the location atoms with same-size `free` atoms as the bytes stream past
@@ -16565,4 +16567,5 @@ had generated names, and `Drafts/` names files by ID.
 
 `Message.Draft.attachmentFilename` builds a draft's copy from the file ID and the **unsanitized** extension, so a name such as
 `notes.alice-and-bob` leaves `alice-and-bob` in `Drafts/`. Sanitizing it there needs a fallback for drafts already saved under the old
-name, or their attachment is dropped.
+name, or their attachment is dropped. Options: `Docs/General/decisions.md`, "Attachment
+metadata and file names: what is still open, 2026-12-22".
