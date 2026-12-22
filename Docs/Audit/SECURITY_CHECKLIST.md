@@ -702,6 +702,16 @@ That split is why the gate has to be run by a human on real hardware before a re
       interrupted v1.10.3 rotation could leave (Bug 139), and a bundle version stranded by an old
       rotation reads as unreadable, not as never seen (Bug 80).
 
+- [ ] **Message content kept out of captures** (from 2.1.0; `decisions.md`, 2026-12-22). On a phone with no real data, on
+      the release's iOS versions, iOS 18.6 included: take a screenshot of a received message, a compose thread with a
+      photo, the photo full screen, and a message's long-press menu open over another message; then record the screen
+      across all four. In Photos, no message text, photo or file name can be read in any of them, through the menu
+      included. Where Siri AI is available, ask it what is on the screen. Then type and send a message, once with
+      VoiceOver on: the field has to take the tap. No test can prove any of this; `CaptureShieldTests` only fails when an
+      iOS release stops giving a secure text field its layer, or when a message view leaves the shield.
+- [ ] **Third-party keyboards refused** (from 2.1.0). With one installed and allowed Full Access, the globe key in a
+      message field offers only the system's keyboards.
+
 ### Why this is a manual gate rather than automation
 
 Running these in CI needs a runner with real Enclave access, which means a self-hosted runner. On a

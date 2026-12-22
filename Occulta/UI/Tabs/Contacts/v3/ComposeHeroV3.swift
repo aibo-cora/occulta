@@ -59,11 +59,8 @@ struct ComposeHeroV3: View {
             }
             .padding(.bottom, 10)
 
-            TextField("", text: self.$vm.draftText, axis: .vertical)
-                .lineLimit(4...)
-                .frame(minHeight: self.vm.messages.isEmpty ? 100 : 60, alignment: .topLeading)
-                .tint(.occultaAccent)
-                .autocorrectionDisabled()
+            MessageDraftField(text: self.$vm.draftText, minHeight: self.vm.messages.isEmpty ? 100 : 60)
+                .hiddenFromCapture()
 
             let fileItems = self.vm.messages
                 .filter { if case .file = $0.format { return true }; return false }
@@ -77,6 +74,7 @@ struct ComposeHeroV3: View {
                     }
                     .padding(.vertical, 8)
                 }
+                .hiddenFromCapture()
             }
 
             Divider().padding(.top, self.vm.messages.isEmpty ? 10 : 2)
@@ -151,6 +149,27 @@ struct ComposeHeroV3: View {
         ) { result in
             self.vm.handleFile(result)
         }
+    }
+}
+
+// MARK: - Message Draft Field
+
+/// The text field of the compose cards. It holds its own focus, which can't reach it through `hiddenFromCapture()`.
+struct MessageDraftField: View {
+    @Binding var text: String
+    let minHeight: CGFloat
+    var focusOnAppear = false
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: self.$text, axis: .vertical)
+            .lineLimit(4...)
+            .frame(minHeight: self.minHeight, alignment: .topLeading)
+            .tint(.occultaAccent)
+            .autocorrectionDisabled()
+            .focused(self.$focused)
+            .task { if self.focusOnAppear { self.focused = true } }
     }
 }
 
