@@ -16498,3 +16498,74 @@ be run on two phones. Leaving it open is the other choice; only the owner can ac
 A relay in `RelayTests` (`OccultaTests/Pairing/ExchangeManagerCommitmentTests.swift`) that records what it forwards: after a
 completed pairing, no one-time or last-resort key ID from either phone's `PairingOffer` appears in the recorded messages. Fails
 today.
+
+---
+
+## Bug 251 — A photo attached inside the app is sealed and sent with its location and camera metadata
+
+**Status:** Fixed for photos and image files (`v2.1.0`); the items under "Still open" are not. In the shipped 2.0.5. **Severity:**
+Medium: the recipient of a message can read where and when a photo was taken. Nothing is exposed to anyone who can't open the
+bundle.
+
+### What happened
+
+Only the share-extension route stripped metadata (`ShareSession.stripEXIF`, applied in `ShareSession.staged`). A photo picked in the
+compose screen (`ComposeViewModel.handleMedia`) and an image picked as a file (`handleFile`) were sealed and sent as supplied. Bundles
+already delivered can't be recalled.
+
+### Fix
+
+Both routes strip before sealing, through the same `ShareSession.stripEXIF` (`ComposeViewModel.strippedImage`), off the main actor and
+in memory, so the unstripped bytes are never written. An image that can't be stripped is refused and nothing is staged. That covers
+SVG, WebP, camera RAW and damaged files, which the app attached before. An image holding more than one frame or picture is refused
+too, because stripping keeps one: animated GIF and APNG, multi-page TIFF, and by the same rule any photo ImageIO counts as two
+pictures (spatial photos are expected to be one; not tried).
+
+`stripEXIF` also removes the PNG dictionary now. Without that a PNG kept its title, author, description and XMP creator and city, on
+the share route as well.
+
+An image picked as a file is recognised by its extension. Files that aren't images stream through byte for byte, as before.
+
+### Guard
+
+`ComposeAttachmentMetadataTests` (`OccultaTests/Contacts/ComposeAttachmentMetadataTests.swift`): JPEG, PNG, HEIC and TIFF through both
+routes, refusal of unstrippable and animated images, and a non-image round trip. Simulator, iOS 26.2; not tried on a device.
+
+### Still open, needs a decision
+
+Options and recommendations: `Docs/General/decisions.md`, "Attachment metadata and file names: what is still open, 2026-12-22".
+
+- **Video** is sealed with its metadata, location included, by both routes. It is streamed into the sealed file so that no plaintext
+  is written. `AVAssetExportSession` can drop location metadata, but it writes its output to a file, which would be plaintext on
+  disk. Two ways without that, neither tried: overwrite the location atoms with same-size `free` atoms as the bytes stream past
+  (no re-encode; timed metadata tracks need separate handling), or remux through `AVAssetWriter`'s in-memory segment output.
+- **The share route passes an image through unstripped when `stripEXIF` returns nil** (`ShareSession.staged`): formats ImageIO can't
+  parse or can't write, WebP and SVG among them.
+- **The share route keeps only the first frame** of an animated or multi-picture image, without saying so.
+- **Animated and multi-picture images** can't be attached in the app. Keeping every frame while stripping is the alternative.
+- **A draft saved by an earlier build** holds its photos unstripped, and they are sent as they are if the draft is sent after the update.
+- **An image file with no extension, or a wrong non-image one,** is not recognised as an image.
+
+---
+
+## Bug 252 — A file picked in the app is staged in `tmp/` under its real name
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** Low: the contents are sealed, but a copy of the app's container shows
+the names of files the user attached, until `tmp/` is cleared (at the next launch) or the message is sent or removed.
+
+### Fix
+
+`ComposeViewModel.attachFile` stages under a random UUID and the extension as `sanitizedFilesystemExtension` allows it, as received
+files are (`ReceivedAttachmentKey`). The real name and extension are only in the sealed `File` metadata. Photos from the picker already
+had generated names, and `Drafts/` names files by ID.
+
+### Guard
+
+`ComposeStagedNameTests`.
+
+### Still open, needs a decision
+
+`Message.Draft.attachmentFilename` builds a draft's copy from the file ID and the **unsanitized** extension, so a name such as
+`notes.alice-and-bob` leaves `alice-and-bob` in `Drafts/`. Sanitizing it there needs a fallback for drafts already saved under the old
+name, or their attachment is dropped. Options: `Docs/General/decisions.md`, "Attachment
+metadata and file names: what is still open, 2026-12-22".

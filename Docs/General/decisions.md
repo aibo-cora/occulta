@@ -2287,3 +2287,62 @@ layer, so an iOS change could leave the entire app blank rather than one view un
 **For the merge with the accounts branches:** `CaptureShield.swift` and its tests exist there too, for the phrase
 screens. Keep this version: the same initialiser, plus sizing to its content, the model context, and a presenter for
 sheets and menus. Never pass the whole environment (`\.self`) into it: text fields inside then take no taps.
+
+---
+
+## Attachment metadata and file names: what is still open, 2026-12-22
+
+**Status:** Open, needs a decision, all of it. The recommendations below are not decisions.
+
+**Context:** `bugs.md` Bugs 251 and 252. Photos and image files attached in the app are now stripped of location and camera
+metadata, and a picked file is staged under a random name. Both gaps are in the shipped 2.0.5. What follows was not decided or
+not fixed.
+
+**1. Video metadata.** Video is sent with its metadata, location included, by both routes. It is streamed into the sealed file so
+that no plaintext is written.
+- (a) Overwrite the location atoms with same-size `free` atoms as the bytes stream past. No re-encode, no plaintext file. Needs an
+  MP4/QuickTime atom walker; timed metadata tracks need separate handling.
+- (b) Remux through `AVAssetWriter`'s in-memory segment output. The result is a fragmented MP4.
+- (c) `AVAssetExportSession` with its sharing metadata filter. Least code, but it writes the video to disk as plaintext.
+- (d) Send as now, and tell the sender.
+- *Recommended:* prototype (a) on footage from a real iPhone. None of these has been tried.
+
+**2. The share route sends an image it can't strip.** When `ShareSession.stripEXIF` returns nil (a format ImageIO can't parse or
+write, such as WebP or SVG), the original bytes are sent.
+- (a) Refuse it, as the app now does. Those formats can then no longer be shared through the extension.
+- (b) Leave it.
+- *Recommended:* (a), so the two routes give the same answer.
+
+**3. Animated and multi-picture images.** The app refuses them; the share route silently keeps the first frame.
+- (a) Strip every frame and keep the animation, on both routes. More code: frame timing and loop count have to be carried over,
+  and each format needs its own check that nothing identifying survives.
+- (b) Refuse on both routes.
+- (c) Leave the two routes different.
+- *Recommended:* (a) for GIF and APNG, (b) for the rest. Spatial photos may count as two pictures and be refused today; not tried.
+
+**4. Image formats the app can no longer attach.** WebP and SVG, and by the same rule camera RAW (not tried) and damaged files.
+- (a) Keep refusing.
+- (b) Convert WebP and RAW to JPEG or PNG before stripping. The recipient gets a different format from the file picked.
+- *Recommended:* (a) until a user reports it.
+
+**5. Drafts saved by an earlier build** hold their photos unstripped, and send them that way.
+- (a) Strip image attachments when a draft is restored (`ComposeViewModel.adopt`). It has to open and reseal them, and say
+  something when one can't be stripped.
+- (b) Leave them. The exposure ends when those drafts are sent or deleted.
+- *Recommended:* (a).
+
+**6. An image file is recognised by its extension.** One with a wrong or missing extension is sent as picked.
+- (a) Also check the first bytes for known image signatures, without handing the file to ImageIO.
+- (b) Leave it.
+- *Recommended:* (a).
+
+**7. A draft's copy keeps the unsanitized extension** (Bug 252), so the part of a name after its last dot can appear in `Drafts/`.
+- (a) Sanitize it in `Message.Draft.attachmentFilename`, falling back to the old name when loading, or existing drafts lose that
+  attachment.
+- (b) Leave it.
+- *Recommended:* (a).
+
+**8. Which release.** The fix is on a branch based on `release/v2.1.0`.
+- (a) Ship it with 2.1.0.
+- (b) Also backport it to a 2.0.x release, since 2.0.5 users are sending locations now.
+- *Recommended:* (b) if a 2.0.x release is still possible. The backport has not been tried.

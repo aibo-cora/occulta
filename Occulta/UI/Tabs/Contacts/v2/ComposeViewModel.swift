@@ -3,6 +3,7 @@ import SwiftUI
 import PhotosUI
 import Photos
 import AVFoundation
+import ImageIO
 import UniformTypeIdentifiers
 import OccultaFormats
 import CryptoKit
@@ -80,15 +81,18 @@ final class ComposeViewModel {
 
     private let stagingKeyProvider: any ComposeStagingKeyProviding
     private let memoryGuard: MemoryGuard
+    private let stagingDirectory: URL
 
     init(
         recipient: Recipient,
         stagingKeyProvider: any ComposeStagingKeyProviding = TierUComposeStagingKey(),
-        memoryGuard: MemoryGuard = .system
+        memoryGuard: MemoryGuard = .system,
+        stagingDirectory: URL = FileManager.default.temporaryDirectory
     ) {
         self.recipient = recipient
         self.stagingKeyProvider = stagingKeyProvider
         self.memoryGuard = memoryGuard
+        self.stagingDirectory = stagingDirectory
     }
 
     // MARK: Setup
@@ -157,14 +161,18 @@ final class ComposeViewModel {
     // MARK: Media import
 
     func handleMedia(_ result: PHPickerResult) async {
-        let provider = result.itemProvider
+        await self.attachMedia(from: result.itemProvider, assetID: result.assetIdentifier)
+    }
+
+    /// `handleMedia`'s work. Separate so tests can drive it: a `PHPickerResult` can't be made outside the picker.
+    func attachMedia(from provider: NSItemProvider, assetID: String?) async {
         let typeID   = provider.registeredTypeIdentifiers.first { id in
             guard let type = UTType(id) else { return false }
             return type.conforms(to: .image) || type.conforms(to: .movie)
         } ?? provider.registeredTypeIdentifiers.first ?? UTType.data.identifier
         let ext      = UTType(typeID)?.preferredFilenameExtension ?? "bin"
         let filename = "media_\(UUID().uuidString.prefix(8))"
-        let url      = FileManager.default.temporaryDirectory.appendingPathComponent("\(filename).\(ext)")
+        let url      = self.stagingDirectory.appendingPathComponent("\(filename).\(ext)")
         let isVideo  = FileExtensions.Video(rawValue: ext) != nil
 
         guard let manager = self.attachmentManager else {
@@ -184,7 +192,7 @@ final class ComposeViewModel {
             }
 
             do {
-                try await self.streamVideo(assetID: result.assetIdentifier,
+                try await self.streamVideo(assetID: assetID,
                                            provider: provider, typeID: typeID,
                                            pendingID: pending.id, url: url, manager: manager)
             } catch {
@@ -212,8 +220,9 @@ final class ComposeViewModel {
 
             do {
                 let data = try await loadItemData(from: provider, typeID: typeID)
+                let isImage = UTType(typeID)?.conforms(to: .image) == true
                 try await Task.detached(priority: .userInitiated) {
-                    try manager.encrypt(data, to: url)
+                    try manager.encrypt(isImage ? try Self.strippedImage(data, uti: typeID) : data, to: url)
                 }.value
                 await MainActor.run {
                     self.pendingImports.removeAll { $0.id == pending.id }
@@ -232,43 +241,70 @@ final class ComposeViewModel {
 
     func handleFile(_ result: Result<[URL], Error>) {
         Task {
-            var pendingImport: PendingImport?
             do {
                 guard let srcURL = try result.get().first,
                       srcURL.startAccessingSecurityScopedResource() else { return }
                 defer { srcURL.stopAccessingSecurityScopedResource() }
 
-                let filename = srcURL.deletingPathExtension().lastPathComponent
-                let ext      = srcURL.pathExtension.lowercased()
-                let tmp      = FileManager.default.temporaryDirectory.appendingPathComponent("\(filename).\(ext)")
-                guard let manager = self.attachmentManager else {
-                    await MainActor.run { self.showError("Secure storage not ready.") }
-                    return
-                }
-
-                let pending = PendingImport(filename: filename, ext: ext)
-                pendingImport = pending
-                await MainActor.run { self.pendingImports.append(pending) }
-
-                try await Task.detached(priority: .userInitiated) {
-                    try await Self.seal(contentsOf: srcURL, to: tmp, using: manager)
-                }.value
-
-                await MainActor.run {
-                    self.pendingImports.removeAll { $0.id == pending.id }
-                    var file = OccultaFormats.File(url: tmp, format: .file(.init(name: filename, extension: ext)), date: Date())
-                    file.id = pending.id
-                    self.messages.append(file)
-                }
+                await self.attachFile(at: srcURL)
             } catch {
-                await MainActor.run {
-                    if let pendingImport {
-                        self.pendingImports.removeAll { $0.id == pendingImport.id }
-                    }
-                    self.showError(error.localizedDescription)
-                }
+                await MainActor.run { self.showError(error.localizedDescription) }
             }
         }
+    }
+
+    /// `handleFile`'s work, inside the security scope it opened. Separate so tests can drive it with a plain file.
+    ///
+    /// The staged file has a random name: the real one is only in the sealed `File` metadata. An image is read whole
+    /// and stripped before it is sealed; anything else streams through unchanged.
+    func attachFile(at srcURL: URL) async {
+        let filename = srcURL.deletingPathExtension().lastPathComponent
+        let ext      = srcURL.pathExtension.lowercased()
+        let tmp      = self.stagingDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(OccultaFormats.File.Metadata.sanitizedFilesystemExtension(ext))
+        let imageType = UTType(filenameExtension: ext).flatMap { $0.conforms(to: .image) ? $0.identifier : nil }
+
+        guard let manager = self.attachmentManager else {
+            await MainActor.run { self.showError("Secure storage not ready.") }
+            return
+        }
+
+        let pending = PendingImport(filename: filename, ext: ext)
+        await MainActor.run { self.pendingImports.append(pending) }
+
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                if let imageType {
+                    let data = try Data(contentsOf: srcURL, options: .mappedIfSafe)
+                    try manager.encrypt(try Self.strippedImage(data, uti: imageType), to: tmp)
+                } else {
+                    try await Self.seal(contentsOf: srcURL, to: tmp, using: manager)
+                }
+            }.value
+
+            await MainActor.run {
+                self.pendingImports.removeAll { $0.id == pending.id }
+                var file = OccultaFormats.File(url: tmp, format: .file(.init(name: filename, extension: ext)), date: Date())
+                file.id = pending.id
+                self.messages.append(file)
+            }
+        } catch {
+            await MainActor.run {
+                self.pendingImports.removeAll { $0.id == pending.id }
+                self.showError(error.localizedDescription)
+            }
+        }
+    }
+
+    /// `data` without its location and camera metadata, or a throw: an image that can't be stripped is never
+    /// attached as it is. Stripping keeps one image, so one that holds several (an animation, say) is refused.
+    nonisolated static func strippedImage(_ data: Data, uti: String) throws -> Data {
+        guard let stripped = try ShareSession.stripEXIF(from: data, uti: uti),
+              let source = CGImageSourceCreateWithData(data as CFData, nil)
+        else { throw ImportError.imageNotStrippable }
+        guard CGImageSourceGetCount(source) == 1 else { throw ImportError.multiFrameImage }
+        return stripped
     }
 
     /// Streams `srcURL` into a sealed file at `tmp`, 64 KB at a time. Never writes plaintext.
@@ -538,6 +574,8 @@ enum ImportError: LocalizedError {
     case assetNotFound
     case noVideoResource
     case stagingKeyUnavailable
+    case imageNotStrippable
+    case multiFrameImage
 
     var errorDescription: String? {
         switch self {
@@ -545,6 +583,8 @@ enum ImportError: LocalizedError {
         case .assetNotFound:      return "Could not find the selected video."
         case .noVideoResource:    return "The selected item has no video resource."
         case .stagingKeyUnavailable: return "Secure storage not ready."
+        case .imageNotStrippable: return "Location and camera data can't be removed from this image, so it wasn't attached."
+        case .multiFrameImage:    return "Animated and multi-image pictures can't be attached yet."
         }
     }
 }

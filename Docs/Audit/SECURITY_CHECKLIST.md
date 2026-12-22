@@ -396,6 +396,15 @@ not an oversight. `file:line` references are to the commit named in the sign-off
       every import and `encrypt` fails closed; there is no plaintext path left. Covered by
       `ComposeStagingTests`. Plaintext drafts from earlier builds are sealed in place on load
       (`ComposeViewModel.adopt`) — see `Docs/Features/Message Persistence/FINDINGS.md`.
+- [x] Photos and image files attached inside the app are stripped before they are sealed (Bug 251)
+      — `ComposeViewModel.strippedImage`, through `ShareSession.stripEXIF`. An image that can't be stripped, or holds more
+      than one picture, is refused and nothing is staged. Guards: `ComposeAttachmentMetadataTests`.
+- [ ] Attached media carries no location or camera metadata
+      — **open, needs a decision.** Video is sent with its metadata by both routes; the share route passes through an image
+      it can't strip (WebP, SVG). The full list is under Bug 251.
+- [x] A picked file is staged in `tmp/` under a random name, not its own (Bug 252)
+      — the real name is only in the sealed `File` metadata. Guards: `ComposeStagedNameTests`. A `Drafts/` copy still
+      takes the unsanitized extension: **open, needs a decision** (Bug 252).
 - [x] Compose staging files are removed on view disappear, encrypt-and-share completion, and
       individual message delete
       — three `removeItem` paths in `ComposeViewModel.swift:397, 403, 411`.
@@ -452,7 +461,7 @@ not an oversight. `file:line` references are to the commit named in the sign-off
       a set of *overrides* onto the source's metadata: empty means override nothing, so capture
       location and time were copied verbatim into every shared photo. Removal requires naming
       each dictionary with `kCFNull`, which `ShareSession.stripEXIF` now does for Exif, ExifAux,
-      GPS, IPTC, TIFF, and MakerApple, carrying orientation over explicitly. Covered by
+      GPS, IPTC, TIFF, MakerApple and (since Bug 251) PNG, carrying orientation over explicitly. Covered by
       `ShareSessionTests.load_stripsEXIFFromImages` and
       `load_preservesOrientationThroughTheStrip`, with `exifFixture_carriesMetadata` guarding the
       fixture. **Any photo shared through the extension before this date carries its original
