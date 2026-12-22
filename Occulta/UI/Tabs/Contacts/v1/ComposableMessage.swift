@@ -101,6 +101,7 @@ struct ComposableMessage: View {
                     .lineLimit(1...5)
                     .tint(.occultaAccent)
                     .autocorrectionDisabled()
+                    .hiddenFromCapture()
 
                 let hasText = !self.vm.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button { self.vm.addText() } label: {
@@ -252,6 +253,7 @@ extension ComposableMessage {
                     }
                 }
             }
+            .hiddenFromCapture()
         }
 
         @ViewBuilder private func itemView(_ item: Item) -> some View {
@@ -318,6 +320,8 @@ extension ComposableMessage {
             }
             .fullScreenCover(isPresented: self.$showingFullScreen) {
                 self.fullScreenContent
+                    .hiddenFromCapture()
+                    .ignoresSafeArea()
             }
         }
 
