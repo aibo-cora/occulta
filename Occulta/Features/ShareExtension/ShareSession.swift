@@ -377,7 +377,8 @@ enum ShareSession {
         ImageGuard.pngChunkOverruns(data)
     }
 
-    /// Strip EXIF, GPS, and camera metadata using CGImageSource/CGImageDestination.
+    /// Strip EXIF, GPS, and camera metadata using CGImageSource/CGImageDestination. Compose uses it too, for the
+    /// photos and image files attached in the app (`ComposeViewModel.strippedImage`).
     ///
     /// **The properties dictionary must name each dictionary to remove, with `kCFNull`.**
     /// `CGImageDestinationAddImageFromSource` treats its properties argument as a set of
@@ -388,11 +389,14 @@ enum ShareSession {
     /// Orientation is deliberately carried over: it is display information rather than
     /// provenance, and dropping it leaves portrait photos lying on their side.
     ///
+    /// The PNG dictionary is removed for its text chunks: without that, a PNG keeps its title, author, description
+    /// and the XMP creator and city.
+    ///
     /// Throws `Errors.imageTooLarge` for an image whose declared size is over `maxImagePixels`, and
     /// `Errors.imageMalformed` for a PNG with a chunk longer than the file, before anything is decoded. It does not
     /// pass such an image through: that would send its location and camera metadata, which is the one thing this
     /// function exists to stop.
-    private static func stripEXIF(from imageData: Data, uti: String) throws -> Data? {
+    nonisolated static func stripEXIF(from imageData: Data, uti: String) throws -> Data? {
         // Before ImageIO decodes anything: a PNG chunk that overruns the file, or a declared size over the limit (Bug 187).
         let checked: CGImageSource?
         do {
@@ -421,6 +425,7 @@ enum ShareSession {
             kCGImagePropertyGPSDictionary:        remove,
             kCGImagePropertyIPTCDictionary:       remove,
             kCGImagePropertyTIFFDictionary:       remove,
+            kCGImagePropertyPNGDictionary:        remove,
             kCGImagePropertyMakerAppleDictionary: remove
         ]
 
