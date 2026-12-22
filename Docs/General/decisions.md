@@ -2250,3 +2250,40 @@ installs keep today's store file until it is retired, which a fresh install does
 **Not chosen:** a passphrase that only locks (A); the legacy space for this case (C).
 
 **Still open, needs a decision:** whether and when today's store is retired; Bug 120.
+
+## Message text and the OS's own readers, 2026-12-22
+
+**Status:** Decided and built 2026-12-22, for 2.1.0. Three gaps below are open, need a decision.
+
+**Context:** an OS assistant can read a conversation after it is decrypted, from the screen or from what is typed. On
+iOS 27 Siri AI does so for the app on screen; the user can exclude an app (27.2, Settings > Siri > Excluded Apps), but
+we found no way for an app to exclude itself or to check. Signal blocks captures on iOS 27 for the same reason and calls
+that incomplete.
+
+**Decision:**
+- *Captures:* message content is drawn inside `CaptureShield` (`hiddenFromCapture()`), the secure text field's layer
+  chosen for the phrase screens on 2026-12-03. It covers the message list in read and compose, the full-screen photo,
+  the draft fields, the attachment chips, and an identity challenge's question. Always on, the same at every depth, with
+  no setting: a difference would tell a coercer the depth.
+- *Third-party keyboards:* refused in the whole app (`AppDelegate`). One given Full Access can send what is typed off
+  the device. Cost: a language only a third-party keyboard offers can't be typed in Occulta.
+- *Writing Tools:* off for the whole app, set once on `RootView`, and again inside the shield, which doesn't inherit it.
+
+**What it doesn't do:** it is no protection from iOS itself or from an implant. Both can read the app's memory and its
+accessibility tree, which VoiceOver needs and which still holds the text.
+
+**Open, needs a decision:**
+- *The suggestion bar:* the system keyboard shows the word being typed above the keys, although autocorrection is off
+  (seen on iOS 26.2 and 27.2). The keyboard is drawn outside the app, so a capture taken while typing shows that word.
+  SwiftUI has no setting for the bar. Untested options: a UIKit text view with spell checking off, or our own keyboard.
+- *Menus over messages:* the Liquid Glass of an open menu shows what is behind it, blurred past reading on the display.
+  A capture the app makes of itself skips the blur, and there the text was legible. That a system screenshot keeps the
+  blur is not confirmed; the release checklist checks it.
+- *The vault and the Sign tab:* a revealed vault entry, the new-entry sheet and the text to sign are not shielded.
+
+**Not chosen:** putting the whole window in the secure layer. It would cover menus too, but it moves the window's own
+layer, so an iOS change could leave the entire app blank rather than one view unprotected.
+
+**For the merge with the accounts branches:** `CaptureShield.swift` and its tests exist there too, for the phrase
+screens. Keep this version: the same initialiser, plus sizing to its content, the model context, and a presenter for
+sheets and menus. Never pass the whole environment (`\.self`) into it: text fields inside then take no taps.

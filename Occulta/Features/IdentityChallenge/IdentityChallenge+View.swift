@@ -174,6 +174,7 @@ extension IdentityChallenge {
                         )
                         .lineLimit(4...10)
                         .autocorrectionDisabled()
+                        .hiddenFromCapture()
                     } header: {
                         Text("Your question")
                     } footer: {
@@ -234,6 +235,7 @@ extension IdentityChallenge {
                             Text(verbatim: note)
                                 .font(.callout)
                                 .italic()
+                                .hiddenFromCapture()
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
@@ -304,6 +306,7 @@ extension IdentityChallenge {
                             Text(verbatim: note)
                                 .font(.callout)
                                 .italic()
+                                .hiddenFromCapture()
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()

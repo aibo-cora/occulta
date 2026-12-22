@@ -471,7 +471,6 @@ private struct ComposeHeroV2: View {
 
     @Query private var contacts: [Contact.Profile]
 
-    @FocusState private var textFocused: Bool
     @State private var showMediaPicker = false
     @State private var showFilePicker  = false
     @State private var secrecy: NextSendSecrecy?
@@ -532,13 +531,12 @@ private struct ComposeHeroV2: View {
             }
             .padding(.bottom, 10)
 
-            TextField("", text: self.$vm.draftText, axis: .vertical)
-                .lineLimit(4...)
-                .frame(minHeight: self.vm.messages.isEmpty ? 100 : 60, alignment: .topLeading)
-                .tint(.occultaAccent)
-                .autocorrectionDisabled()
-                .focused(self.$textFocused)
-                .task { if self.focusOnAppear { self.textFocused = true } }
+            MessageDraftField(
+                text: self.$vm.draftText,
+                minHeight: self.vm.messages.isEmpty ? 100 : 60,
+                focusOnAppear: self.focusOnAppear
+            )
+            .hiddenFromCapture()
 
             let fileItems = self.vm.messages
                 .filter { if case .file = $0.format { return true }; return false }
@@ -557,6 +555,7 @@ private struct ComposeHeroV2: View {
                     }
                     .padding(.vertical, 8)
                 }
+                .hiddenFromCapture()
             }
 
             Divider().padding(.top, self.vm.messages.isEmpty ? 10 : 2)

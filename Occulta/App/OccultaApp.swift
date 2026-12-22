@@ -149,6 +149,9 @@ struct OccultaApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(storeURL: self.storeURL, launchScreen: self.launchScreen)
+                // Writing Tools hands the text to Apple's models, on or off the device. Covers every field and sheet
+                // below (`PrivateTextInputTests`).
+                .writingToolsBehavior(.disabled)
         }
         .modelContainer(self.sharedModelContainer)
         .environment(self.contactManager)
