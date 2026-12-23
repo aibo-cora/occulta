@@ -398,7 +398,7 @@ extension KeyReseal {
 
         report.epochWritten = true
         report.vaultEpochMoved = sealedVaultEpoch != nil
-        if let store = locations.store { OccultaApp.walCheckpoint(at: store) }
+        if let store = locations.store { StoreScrub.run(at: store) }
 
         #if DEBUG
         try Self.faults?.reachUpgrade(.afterCommitBeforeSwap)

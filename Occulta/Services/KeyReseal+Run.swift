@@ -251,7 +251,7 @@ extension KeyReseal {
         report.epochWritten = true
         report.outcome = .completed
 
-        if let store = locations.store { OccultaApp.walCheckpoint(at: store) }
+        if let store = locations.store { StoreScrub.run(at: store) }
     }
 
     /// Whether tier U has an epoch in `context`'s store. The launch sequence decides the process's keys by this.

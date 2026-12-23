@@ -12,7 +12,6 @@
 import Foundation
 import SwiftData
 import CryptoKit
-import SQLite3
 import OccultaFormats
 
 // MARK: - LockoutClock
@@ -794,26 +793,24 @@ extension Manager {
             self.checkpointStore()
         }
 
-        /// Forces a WAL checkpoint on the persistent store after a `Message.Draft` purge.
-        /// `PRAGMA secure_delete = ON` (`OccultaApp.swift`) only zeroes a page's content for
-        /// the write that frees it — an earlier, un-checkpointed WAL frame from before the
-        /// purge can still hold the real, recoverable ciphertext, decryptable by whatever key
-        /// is still live, since none of these purge call sites rotates any key (only activation
-        /// does). Matches what `activateSecureMode` already does after its own commit (below).
+        /// Scrubs the persistent store after a `Message.Draft` purge (`StoreScrub`): zeroes the pages it freed, which
+        /// SwiftData's connection leaves as they were, and empties the WAL, where an earlier frame can still hold the
+        /// real, recoverable ciphertext. Either is decryptable by whatever key is still live, since none of these purge
+        /// call sites rotates any key.
         ///
         /// Not `private`: `ContactManager` already holds a `security: Manager.Security`
         /// reference (`Contact+Manager.swift`) and calls this from its own purge sites
         /// (`setVisibility`, `saveClassification`) — reusing this rather than a third copy
-        /// of the same SQLite pragma call.
+        /// of the same call.
         ///
         /// Must run unconditionally, every call, not only when a purge actually happened —
         /// same principle `cleanUpGroupDuressMembership` already applies to its own ciphertext
-        /// refresh: a checkpoint that only fires when something was purged would turn
-        /// checkpoint timing itself into the exact kind of differential signal this exists
+        /// refresh: a scrub that only fires when something was purged would turn
+        /// its timing itself into the exact kind of differential signal this exists
         /// to remove.
         func checkpointStore() {
             guard let url = self.storeURL else { return }
-            Self.walCheckpoint(at: url)
+            StoreScrub.run(at: url)
         }
 
         // MARK: - PIN check (no side effects)
@@ -1058,16 +1055,6 @@ extension Manager {
                 try? self.modelContext.save()
             }
         }
-
-        /// Forces a full WAL checkpoint (TRUNCATE mode) so all pending writes land in
-        /// the main `.sqlite` file before the staged key is committed in step 10.
-        private static func walCheckpoint(at url: URL) {
-            var db: OpaquePointer?
-            guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { return }
-            defer { sqlite3_close(db) }
-            sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
-        }
-
     }
 }
 

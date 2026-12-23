@@ -76,7 +76,7 @@ Measures that prevent recovery of deleted or sensitive data from the raw databas
 | # | Measure | Severity | Status |
 |---|---------|----------|--------|
 | S1 | DB key rotation on activation (cryptographic erasure) | Critical | Retired 2026-09-10 |
-| S2 | `PRAGMA secure_delete = ON` | High | ✅ |
+| S2 | Free pages zeroed and the WAL emptied after every purge (`StoreScrub`) | High | ✅ since 2026-12-23; before that it did nothing. ⚠️ reused pages, see S2 |
 | S3 | `.completeFileProtection` on SQLite + WAL + SHM | Critical | ✅ |
 | S4 | `.completeFileProtection` re-applied on every save | Medium | ✅ |
 | S5 | Sensitive contacts depth-filtered at UI (accepted forensic gap); page slack covered by S2 | Medium | ✅ Design decision |
@@ -91,9 +91,9 @@ Measures that prevent recovery of deleted or sensitive data from the raw databas
 local DB key at all — no staged key, no commit, no superseded-key deletion (Removal Stages 0-3,
 `plan.md`). The page-slack protection this measure describes is genuinely gone, not merely
 unneeded: a deleted contact's page slack, once cryptographically erased by a rotation, is no longer
-re-erased by anything. What remains covering deleted-row residue is S2 (`secure_delete = ON`, which
-zeroes freed pages at delete time regardless of any key) — a real but different guarantee, since it
-protects at the moment of deletion rather than retroactively re-encrypting everything each
+re-erased by anything. What remains covering deleted-row residue is S2 (`StoreScrub`, which
+zeroes freed pages at the next scrub regardless of any key) — a real but different guarantee, since it
+protects at the scrub after a deletion rather than retroactively re-encrypting everything each
 activation.
 
 **Why this was removed rather than kept.** The rotation's actual protective value was already
@@ -110,8 +110,30 @@ DB key to decrypt page-slack still containing deleted sensitive contacts. After 
 pages are encrypted under the old key, which is deleted after commit — the current DB key decrypts
 nothing from those pages. This is the core reason the DB key rotates on activation.
 
-### S2 — `PRAGMA secure_delete = ON`
-Without this, SQLite leaves old ciphertext in free-list pages when rows are deleted or updated. That residue survives WAL checkpoints and is visible in raw disk images. With `secure_delete = ON`, SQLite zeroes freed pages before releasing them, eliminating ciphertext residue entirely. Set at init via a helper SQLite connection; stored in the database header and persists across all future connections, including SwiftData's own.
+### S2 — Free pages zeroed after every purge
+
+**Corrected, 2026-12-23 (Bugs 210 and 229).** This entry said `PRAGMA secure_delete = ON`, set on a helper connection at
+init, was stored in the database header and applied to SwiftData's connection. It isn't: the setting belongs to a
+connection. SwiftData's own runs with FAST (measured on its live connection, iOS 26.2 Simulator and macOS; not on an
+iPhone), which leaves freed pages as they were. Until this fix, deleted rows and old copies of records stayed in the
+file until something reused their pages, used prekeys among them.
+
+**What it does now.** `StoreScrub.run(at:)` replaces the pragma and every checkpoint: launch, every unlock, every
+`checkpointStore()` and the end of each key reseal. From a connection of its own it fills the free pages with zeros in
+one transaction, frees them again and empties the WAL. It only rewrites the free list as far as the last page that holds
+anything. The file keeps its size and its schema cookie, so one image doesn't show that it ran. Tests:
+`StoreScrubTests`, on the app's schema.
+
+**What it doesn't cover:**
+- **Pages reused before a scrub.** A live row's last page can keep old bytes past the row's end, less than a page each:
+  about 300 to 900 bytes were left in tests. They are fragments of sealed values, but a short one can be whole. A scrub
+  after each save stops new ones, except where one save frees and reuses a page. Those already in a store stay until
+  their row moves. **Open, needs a decision:** rewriting every live row once.
+- **Between an edit and the next scrub.** A save that doesn't call `checkpointStore()`, such as a plain contact edit,
+  leaves its old copy until the next purge, unlock or launch.
+- **A read open elsewhere.** The WAL then keeps the old pages until the next scrub. `run` returns false; callers don't check.
+- **The file's size.** Core Data shrinks a file that is mostly free by itself, at a later save (measured: 10 MB to
+  0.4 MB). The scrub neither causes nor prevents that.
 
 ### S3 — `.completeFileProtection` on all SQLite files
 The main `.sqlite`, `-wal`, and `-shm` files are stamped with `FileProtectionType.complete` at init. Files with this class are encrypted by the OS when the device is locked — inaccessible even to jailbreak-level reads. Without this, extracting the SQLite file while the device is locked is possible on a jailbroken device.
@@ -146,8 +168,8 @@ wasn't buying real protection against the realistic threat model. Bug 108, which
 missing fifth step (no mechanism to persist a mid-session edit), is closed as moot for the same
 reason — nothing is asking that question any more.
 
-Page-slack protection from any deleted row is handled by S2 (`PRAGMA secure_delete = ON` — freed
-pages zeroed at deletion time) alone now; S1's rotation-based re-erasure is retired, see above.
+Page-slack protection from any deleted row is handled by S2 (`StoreScrub` — freed
+pages zeroed at the next scrub) alone now; S1's rotation-based re-erasure is retired, see above.
 
 ### S6 — `visibleThroughDepth` always non-nil
 

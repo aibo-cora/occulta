@@ -5588,6 +5588,8 @@ reads as stranded, and the pass falls back to exactly the old key-free length no
 freed page holding the pre-scrub ciphertext rather than leaving it in the freelist, and
 `deleteContact` already calls `checkpointStore()` after its save, so the WAL frame is flushed. The
 scrub is placed before that save and is covered by both.
+*Corrected 2026-12-23: the pragma never reached SwiftData's connection (Bugs 210 and 229), so the freed page kept the
+ciphertext. `checkpointStore()` zeroes it since then (`StoreScrub`, `forensic-trace-avoidance.md` S2).*
 
 ### Residual, accepted
 
@@ -15351,7 +15353,8 @@ key, and the SwiftData store is deleted with the old store once the reseal is ve
 setup that opens a space with content, so this closes for an install once it opts in; one that hasn't keeps today's
 store and its history (`PASSPHRASE_ROLLOUT.md` summary, §1.2).
 No stopgap for 2.0.x: purging the history leaves its freed pages, since `secure_delete` doesn't reach SwiftData's
-connection (Bugs 210 and 229). Images taken before the migration keep the log (`PASSPHRASE_ROLLOUT.md` §8, 23;
+connection (Bugs 210 and 229). *2026-12-23: `StoreScrub` zeroes freed pages now, so that reason no longer holds;
+whether to purge the history is not re-decided.* Images taken before the migration keep the log (`PASSPHRASE_ROLLOUT.md` §8, 23;
 `decisions.md`, 2026-11-15).
 
 **Target:** None yet. It is in every shipped build, and the passphrase rollout's storage relies on it being gone.
