@@ -550,7 +550,8 @@ Nothing here may differ in size, presence or timing with the Secure Mode depth.
   own OS either: every phone grows to the new capacity, iOS 26 or not (D-PQ3, decided).
 - **No keychain item.** The ML-KEM half is a software key, so it creates none. D9's test for P-256 halves is
   extended to a full batch, with its positive control.
-- **Deletion is a row write,** scrubbed by `secure_delete` and the WAL checkpoint, as for the P-256 blob. Both halves
+- **Deletion is a row write,** scrubbed by `StoreScrub` *(2026-12-23; `secure_delete`, named here before, never reached
+  SwiftData's connection: `forensic-trace-avoidance.md` S2)*, as for the P-256 blob. Both halves
   go in the same write. No new store, file, `UserDefaults` key or log line, and no `debugPrint` of a KEM secret,
   ciphertext, seed or sealed seed, even under `#if DEBUG`.
 

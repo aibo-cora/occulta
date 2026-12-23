@@ -319,8 +319,8 @@ extension ContactManager {
         if let firstError { throw firstError }
     }
 
-    /// `secure_delete` scrubs the freed page, but the write-ahead log still holds the previous record, deleted keys
-    /// and all, until a checkpoint.
+    /// The page a save frees and the write-ahead log both still hold the previous record, deleted keys and all, until
+    /// the store is scrubbed (`StoreScrub`).
     func saveAndFlush() throws {
         try self.modelContext.save()
         self.security.checkpointStore()

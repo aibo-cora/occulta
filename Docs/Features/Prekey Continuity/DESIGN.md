@@ -1017,8 +1017,10 @@ findings below don't support that.
    ([`SecDb.c`](https://github.com/apple-oss-distributions/Security/blob/main/OSX/utilities/SecDb.c)).
    Forensic tools decrypt keychain rows, `ThisDeviceOnly` included, given the passcode. So a deleted prekey's
    row may survive in free pages or the WAL even in a single later image.
-5. **Our database does scrub:** `secure_delete = ON` and a WAL flush after purges
-   (`forensic-trace-avoidance.md` S2, `OccultaApp.swift`).
+5. **Our database does scrub:** freed pages are zeroed and the WAL flushed after purges
+   (`forensic-trace-avoidance.md` S2, `StoreScrub`). *Corrected 2026-12-23: true only since that date. The
+   `secure_delete = ON` this relied on never reached SwiftData's connection (Bugs 210 and 229), so before it a deleted
+   blob could stay in the file.*
 
 **What follows**
 
@@ -1042,7 +1044,7 @@ findings below don't support that.
 items. They are generated with CryptoKit's `SecureEnclave.P256.KeyAgreement.PrivateKey`, and its
 `dataRepresentation` is what the record stores. The key is the same kind of Enclave key as today; only where
 its wrapped form is kept changes. Deleting a prekey means deleting its blob from the record, which
-`secure_delete` scrubs. CryptoKit saves nothing itself, so the record holds the only copy.
+`StoreScrub` scrubs *(corrected 2026-12-23, finding 5)*. CryptoKit saves nothing itself, so the record holds the only copy.
 
 **Why the Enclave and not plain software keys**, which would also live in the record with near-identical code
 (`P256.KeyAgreement.PrivateKey`, `rawRepresentation`):

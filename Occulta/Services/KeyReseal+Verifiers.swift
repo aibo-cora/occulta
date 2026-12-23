@@ -202,7 +202,7 @@ extension KeyReseal {
         #endif
 
         try context.save()
-        if let store = locations.store { OccultaApp.walCheckpoint(at: store) }
+        if let store = locations.store { StoreScrub.run(at: store) }
 
         tally.outcome = .wrapped
         report = tally
