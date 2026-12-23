@@ -395,6 +395,31 @@ class ContactManager {
         /// Storing
         
         if let existing = try self.fetchContact(by: rawIdentifier) {
+            // Assigning a new array only unlinks the old rows, and each would go on holding its sealed value. Empty them
+            // here and let the next launch delete them (`migrateUnlinkedContactRows`): deleting one now traps whatever
+            // still reads it through another context, as the contact's screen does (`bugs.md` Bug 254).
+            existing.phoneNumbers?.forEach { row in
+                row.label = ""
+                row.value = ""
+            }
+            existing.emailAddresses?.forEach { row in
+                row.label = ""
+                row.value = ""
+            }
+            existing.postalAddresses?.forEach { row in
+                row.label = ""
+                row.street = ""
+                row.city = ""
+                row.state = ""
+                row.postalCode = ""
+                row.country = ""
+                row.isoCountryCode = ""
+            }
+            existing.urlAddresses?.forEach { row in
+                row.label = ""
+                row.value = ""
+            }
+
             /// Replace fields with new values
             existing.givenName = encryptedGivenName
             existing.familyName = encryptedFamilyName
@@ -474,6 +499,8 @@ class ContactManager {
         }
 
         try self.modelContext.save()
+        // Zeroes what the replaced values leave on freed pages. After every save, so that it says nothing about what changed.
+        self.security.checkpointStore()
     }
 
     // MARK: - Read

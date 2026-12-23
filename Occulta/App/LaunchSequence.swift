@@ -307,6 +307,15 @@ enum LaunchSequence {
             #endif
         }
 
+        // The phone, email, postal and URL rows that editing a contact used to leave behind (Bug 254).
+        do {
+            try DatabaseMigration.migrateUnlinkedContactRows(modelContext: context)
+        } catch {
+            #if DEBUG
+            debugPrint("unlinked contact row purge error: \(error)")
+            #endif
+        }
+
         // Entries created before `VaultEntry.deletionToken` existed read as orphaned until
         // this runs (Bug 133). Independent of every pass above.
         do {
@@ -324,6 +333,9 @@ enum LaunchSequence {
             debugPrint("GlobalShardConfig deletion error: \(error)")
             #endif
         }
+
+        // The launch scrub ran before this sequence, so what the passes above deleted needs its own.
+        if let store = locations.store { StoreScrub.run(at: store) }
 
         return Report(bootstrap: bootstrap, reseal: reseal, verifiers: verifiers, staging: stagingResult, upgrade: upgrade, records: records)
     }

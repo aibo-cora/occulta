@@ -633,6 +633,30 @@ struct DatabaseMigration {
         if didChange { try modelContext.save() }
     }
 
+    /// Deletes the phone, email, postal and URL rows that no contact holds (`bugs.md` Bug 254).
+    ///
+    /// `ContactManager.save(contact:)` replaces a contact's arrays, which unlinks the old rows. It empties them and this
+    /// deletes them, at launch, when no screen holds one. Earlier builds didn't empty them either, so theirs still hold
+    /// their sealed values, the values the person had removed among them.
+    ///
+    /// Migration plan, nothing is lost: every screen and export reaches these rows through a contact's relationship, so a
+    /// row with no contact is one the app can't show. The rows of live, hidden and soft-deleted contacts are not touched,
+    /// so the pass does the same at every depth. All deletes are committed by one `save()`, so a failure leaves every row
+    /// as it was and the next launch tries again. Idempotent: a store with no such row is not written.
+    ///
+    /// - Parameter modelContext: The SwiftData context to fetch and delete rows.
+    static func migrateUnlinkedContactRows(modelContext: ModelContext) throws {
+        var unlinked: [any PersistentModel] = []
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.PhoneNumber>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.EmailAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.PostalAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.URLAddress>()).filter { $0.profile == nil }
+        guard !unlinked.isEmpty else { return }
+
+        for row in unlinked { modelContext.delete(row) }
+        try modelContext.save()
+    }
+
     /// Deletes any remaining `GlobalShardConfig` rows, the old depth-0-only global trustee
     /// list. It used to stamp `globalTrusteeDepth = encrypt(0)` on those contacts first (the
     /// shard-custody bug doc, item 3); with Global Trustees retired it stamps nothing, which

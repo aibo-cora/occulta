@@ -16609,3 +16609,42 @@ No current screen shows or edits an address (`ContactDetailV2`, `FormV2`): they 
 `PostalAddressStorageTests` (`OccultaTests/Contacts/PostalAddressStorageTests.swift`): both paths read back field by field, the
 stored columns open to the expected values, no file of an on-disk store holds any part of an address in the clear, an edit keeps the
 address, and an older row reads as empty. Simulator, iOS 26.2; not tried on a device.
+
+---
+
+## Bug 254 — Editing a contact leaves its old phone, email, address and web address rows in the store
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** Medium: values a person removed or replaced stay in the store,
+sealed under the local DB key, for as long as the install lasts. No screen shows them; an image of the device opened with that
+key holds them all, a hidden contact's included.
+
+### What happened
+
+`ContactManager.save(contact:)` replaced a contact's four arrays by assigning new ones. The cascade rule applies only when the
+contact's own row is deleted, so the old rows were unlinked and kept, values and all, one more for each entry on every save.
+Deleting the contact did not reach them. Measured on a store file (Simulator, iOS 26.2), address rows as [total, unlinked, with
+a street]: after import [1,0,1], after one unchanged edit [2,1,2], after deleting the contact [2,1,2].
+
+### Fix
+
+- `save(contact:)` empties every column of the rows it replaces, and scrubs the store after every save (`checkpointStore()`).
+- `DatabaseMigration.migrateUnlinkedContactRows` deletes every such row at launch, the emptied ones and the ones earlier builds
+  left, and `LaunchSequence` scrubs after its passes. One `save()`, so a failure leaves the rows for the next launch.
+
+`save` does not delete them itself: a context that has already read the contact keeps the old rows until it fetches again, and
+reading a deleted one traps (`isDeleted` stays false, so it can't be checked). The contact's screen reads through such a
+context. So rows replaced since the last launch stay, empty and unlinked, until the next one.
+
+Nothing is lost: every screen reaches these rows through the contact's relationship, and the rows of live, hidden and deleted
+contacts are not touched. `decisions.md`, "Orphan rows in place instead of deleting them", is about rows freed when a depth is
+deactivated. These are not tied to a depth, and the pass does the same at every depth.
+
+Not covered: persistent history records the deletes, without their values (Bug 190), and images taken before the update keep
+the rows.
+
+### Guard
+
+`ReplacedContactRowsTests` (`OccultaTests/Contacts/ReplacedContactRowsTests.swift`): an edit leaves the replaced rows empty and
+no replaced value in any file of the store, the purge deletes only unlinked rows, the launch sequence runs it, and a main
+context that read the contact before an edit still can. Simulator, iOS 26.2; not tried on a device, on iOS 18, or by hand in
+the running app.
