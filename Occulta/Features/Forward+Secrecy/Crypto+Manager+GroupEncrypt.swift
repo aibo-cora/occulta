@@ -336,19 +336,19 @@ extension Manager.Crypto {
 
         // The routing key, where this slot has one (Bug 196): mixed into the key so the slot opens only for the
         // pairing that sealed it; its routing tag routes it; its proof, keyed by the routing key, covers the routing tag and our key.
-        // A slot with none carries random bytes of the same sizes, so the fields' presence says nothing, in a group
-        // that mixes both.
+        // A slot with none gets random bytes of the same sizes, from `encodedSlotPayload` and `slot`.
         let wrappingKey: SymmetricKey
-        let routingTag: Data
-        let slotProof: Data
+        let routingTag: Data?
+        let slotProof: Data?
         if let routingKey = r.pairing?.routingKey {
             wrappingKey = RoutingKey.bind(derivedKey, routingKey: routingKey)
-            routingTag = RoutingKey.routingTag(routingKey: routingKey, nonce: tagNonce)
-            slotProof = RoutingKey.slotProof(routingKey: routingKey, routingTag: routingTag, senderPublicKey: senderPublicKey)
+            let tag = RoutingKey.routingTag(routingKey: routingKey, nonce: tagNonce)
+            routingTag = tag
+            slotProof = RoutingKey.slotProof(routingKey: routingKey, routingTag: tag, senderPublicKey: senderPublicKey)
         } else {
             wrappingKey = derivedKey
-            routingTag = try RoutingKey.fillerTag()
-            slotProof = try RoutingKey.fillerTag()
+            routingTag = nil
+            slotProof = nil
         }
 
         // FS mode's session key is ECDH(senderEphemeral, recipientPrekey) — it never
@@ -382,6 +382,35 @@ extension Manager.Crypto {
             senderEphemeralSignature = Self.randomEphemeralSignatureFiller()
         }
 
+        let encodedPayload = try Self.encodedSlotPayload(
+            for: r, sessionKeyData: sessionKeyData, senderEphemeralSignature: senderEphemeralSignature,
+            bodyDigest: bodyDigest, introduction: nil, slotProof: slotProof
+        )
+
+        guard let wrappedPayload = try AES.GCM.seal(
+            encodedPayload, using: wrappingKey, nonce: AES.GCM.Nonce(), authenticating: blind
+        ).combined else { throw EncryptionError.sealFailed }
+
+        return try Self.slot(
+            secrecyContext: secrecyContext, wrappedPayload: wrappedPayload, routingTag: routingTag, kemCiphertext: kemCiphertext
+        )
+    }
+
+    // MARK: - Slot assembly
+
+    // Every slot this build writes, an ordinary contact's or a card conversation's, is put together by the two functions
+    // below, so none can be told apart by a field it lacks. A field without a real value is passed as nil and filled here
+    // with random bytes of the same size. No parameter has a default: a new field has to be answered for by both callers.
+
+    /// The encoded `RecipientPayload` of a slot to `r`.
+    static func encodedSlotPayload(
+        for r: GroupRecipient,
+        sessionKeyData: Data,
+        senderEphemeralSignature: Data,
+        bodyDigest: Data,
+        introduction: CardIntroduction?,
+        slotProof: Data?
+    ) throws -> Data {
         let payload = OccultaBundle.RecipientPayload(
             sessionKey:               sessionKeyData,
             prekeyBatch:              r.pendingBatch,
@@ -391,23 +420,27 @@ extension Manager.Crypto {
             shardMetadataAttempted:   false,
             senderEphemeralSignature: senderEphemeralSignature,
             bodyDigest:               bodyDigest,
-            slotProof:                slotProof
+            introduction:             introduction,
+            slotProof:                try slotProof ?? RoutingKey.fillerTag()
         )
         // Sorted keys, so the same payload always encodes to the same bytes. It is sealed, so
         // the order was never observable, but a default JSONEncoder's order changes with every
         // app launch and can't be pinned by the interop vectors.
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let encodedPayload = try encoder.encode(payload)
+        return try encoder.encode(payload)
+    }
 
-        guard let wrappedPayload = try AES.GCM.seal(
-            encodedPayload, using: wrappingKey, nonce: AES.GCM.Nonce(), authenticating: blind
-        ).combined else { throw EncryptionError.sealFailed }
-
-        // Every slot carries the field, real or filler of the same size and shape, so a slot's cost and size don't say which
-        // key it was sealed to (`PQ_FORWARD_SECRECY.md` §4.2).
-        return OccultaBundle.Recipient(
-            secrecyContext: secrecyContext, wrappedPayload: wrappedPayload, routingTag: routingTag,
+    /// A slot around its sealed payload. The ML-KEM filler has a real ciphertext's size and shape, so a slot's cost and size
+    /// don't say which key it was sealed to (`PQ_FORWARD_SECRECY.md` §4.2).
+    static func slot(
+        secrecyContext: OccultaBundle.SecrecyContext,
+        wrappedPayload: Data,
+        routingTag: Data?,
+        kemCiphertext: Data?
+    ) throws -> OccultaBundle.Recipient {
+        OccultaBundle.Recipient(
+            secrecyContext: secrecyContext, wrappedPayload: wrappedPayload, routingTag: try routingTag ?? RoutingKey.fillerTag(),
             kemCiphertext: kemCiphertext ?? KEMCiphertextFiller.make()
         )
     }
