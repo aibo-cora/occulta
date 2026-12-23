@@ -2346,3 +2346,19 @@ write, such as WebP or SVG), the original bytes are sent.
 - (a) Ship it with 2.1.0.
 - (b) Also backport it to a 2.0.x release, since 2.0.5 users are sending locations now.
 - *Recommended:* (b) if a 2.0.x release is still possible. The backport has not been tried.
+
+---
+
+## A deleted contact's row is kept, and emptied, 2026-12-23
+
+**Status:** Decided (Yura), shipped with `bugs.md` Bug 255 (`Docs/Features/Secure Mode/bugs.md`).
+
+**Decision:** Deleting a contact keeps its row and removes everything on it that says who it was: names, organisation,
+photo, birthday, note, phone numbers, addresses, web addresses, signed attributes, keys, and the identifier. There is no
+restore, and nothing is kept for one.
+
+**Why:** The row stays so that the number of contacts on disk doesn't drop on a delete. Its contents were sealed, but under
+a key that needs only an unlocked phone, and the app tells the person that deleting removes all information.
+
+**If restore is built:** it can keep details only for deletions made after it ships, and it has to decide what to keep,
+how long, and how to keep the contact's depth, which deletion scrubs today.

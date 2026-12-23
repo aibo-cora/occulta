@@ -633,15 +633,42 @@ struct DatabaseMigration {
         if didChange { try modelContext.save() }
     }
 
-    /// Deletes the phone, email, postal and URL rows that no contact holds (`bugs.md` Bug 254).
+    /// Empties the contacts that earlier builds marked deleted and left whole (`bugs.md` Bug 255): names, photo, numbers,
+    /// addresses, keys, and the identifier, as `deleteContact` does now.
     ///
-    /// `ContactManager.save(contact:)` replaces a contact's arrays, which unlinks the old rows. It empties them and this
-    /// deletes them, at launch, when no screen holds one. Earlier builds didn't empty them either, so theirs still hold
+    /// Migration plan, nothing the app can show is lost: no screen or export reads a deleted contact, and there is no
+    /// restore. Live and hidden contacts are not touched, so the pass does the same at every depth. All rows are
+    /// committed by one `save()`, so a failure leaves them as they were and the next launch tries again. Idempotent: an
+    /// emptied row is not written again.
+    ///
+    /// Runs before `migrateUnlinkedContactRows`, which deletes the rows this unlinks.
+    ///
+    /// - Parameter modelContext: The SwiftData context to fetch and save contacts.
+    static func migrateEmptyDeletedContacts(modelContext: ModelContext) throws {
+        let deleted = try modelContext.fetch(
+            FetchDescriptor<Contact.Profile>(predicate: #Predicate { $0.deletionToken != nil })
+        )
+        let full = deleted.filter(\.holdsDetails)
+        guard !full.isEmpty else { return }
+
+        for contact in full {
+            guard let identifier = try Data(UUID().uuidString.utf8).encrypt()?.base64EncodedString() else {
+                throw MigrationError.hybridKeyUnavailable
+            }
+            contact.empty(replacingIdentifierWith: identifier)
+        }
+        try modelContext.save()
+    }
+
+    /// Deletes the phone, email, postal, URL and key rows that no contact holds (`bugs.md` Bugs 254, 255).
+    ///
+    /// Editing and deleting a contact unlink its old rows. Both empty them first, and this deletes them, with any key row
+    /// no contact holds, at launch, when no screen holds one. Earlier builds didn't empty them either, so theirs still hold
     /// their sealed values, the values the person had removed among them.
     ///
     /// Migration plan, nothing is lost: every screen and export reaches these rows through a contact's relationship, so a
-    /// row with no contact is one the app can't show. The rows of live, hidden and soft-deleted contacts are not touched,
-    /// so the pass does the same at every depth. All deletes are committed by one `save()`, so a failure leaves every row
+    /// row with no contact is one the app can't show. The rows a contact holds are not touched, so the pass does the same
+    /// at every depth. All deletes are committed by one `save()`, so a failure leaves every row
     /// as it was and the next launch tries again. Idempotent: a store with no such row is not written.
     ///
     /// - Parameter modelContext: The SwiftData context to fetch and delete rows.
@@ -651,6 +678,7 @@ struct DatabaseMigration {
         unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.EmailAddress>()).filter { $0.profile == nil }
         unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.PostalAddress>()).filter { $0.profile == nil }
         unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.URLAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.Key>()).filter { $0.profile == nil }
         guard !unlinked.isEmpty else { return }
 
         for row in unlinked { modelContext.delete(row) }

@@ -307,6 +307,17 @@ enum LaunchSequence {
             #endif
         }
 
+        // Contacts that earlier builds marked deleted and left whole (Bug 255). Before the purge below, which deletes
+        // the rows this unlinks.
+        do {
+            try DatabaseMigration.migrateEmptyDeletedContacts(modelContext: context)
+        } catch {
+            context.rollback()
+            #if DEBUG
+            debugPrint("deleted contact emptying error: \(error)")
+            #endif
+        }
+
         // The phone, email, postal and URL rows that editing a contact used to leave behind (Bug 254).
         do {
             try DatabaseMigration.migrateUnlinkedContactRows(modelContext: context)

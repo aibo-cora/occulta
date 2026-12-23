@@ -6,12 +6,16 @@
 //  them in the store, values and all: the cascade rule is only the profile's own deletion. `save(contact:)` empties
 //  them now and `migrateUnlinkedContactRows` deletes them at launch, the ones already stored among them.
 //
+//  Bug 255 — a deleted contact's row is kept, and kept everything: names, photo, numbers, addresses and keys.
+//  `deleteContact` empties it now, and `migrateEmptyDeletedContacts` empties the rows earlier builds deleted.
+//
 //  These run under `.ambientTestKeyManager`, on a store file, so they can search its bytes.
 //
 
 import Testing
 import Foundation
 import SwiftData
+import Contacts
 @testable import Occulta
 
 // MARK: - Helpers
@@ -28,7 +32,7 @@ private func sealed(_ text: String) throws -> String {
 
 /// A store on disk with the app's schema, and a `ContactManager` that scrubs it as the app's does.
 @MainActor
-private final class Store {
+fileprivate final class Store {
     /// One contact child row, of any of the four kinds.
     struct Row: Equatable {
         let kind: String
@@ -176,8 +180,8 @@ struct ReplacedContactRowsTests {
         try store.manager.save(contact: draft())
         try store.leaveRowsBehind()
         let before = try store.rows()
-        #expect(before.filter { $0.owner == nil }.count == 4)
-        #expect(before.filter { $0.owner != nil }.count == 8, "the live contact's four, and the soft-deleted one's")
+        #expect(before.filter { $0.owner == nil }.count == 8, "the four left behind, and the deleted contact's four")
+        #expect(before.filter { $0.owner != nil }.count == 4, "the live contact's")
 
         // Opened afresh, so the relationship is read from the file.
         let reopened = try ModelContainer(
@@ -238,5 +242,200 @@ struct ReplacedContactRowsTests {
         _ = try store.container.mainContext.fetch(FetchDescriptor<Contact.Profile>())
         #expect((profile.phoneNumbers ?? []).compactMap { opened($0.value) } == ["+1 555 0199"])
         #expect((profile.emailAddresses ?? []).compactMap { opened($0.value) } == [original[2]])
+    }
+}
+
+// MARK: - Deleting
+
+/// The columns on a contact's own row that say who it was, the empty ones left out.
+private func text(_ row: Contact.Profile) -> [String] {
+    [
+        row.givenName, row.familyName, row.middleName, row.namePrefix, row.nameSuffix, row.nickname,
+        row.organizationName, row.departmentName, row.jobTitle,
+        row.phoneticGivenName, row.phoneticMiddleName, row.phoneticFamilyName, row.note, row.birthday ?? ""
+    ].filter { !$0.isEmpty }
+}
+
+private func blobs(_ row: Contact.Profile) -> [Data] {
+    [row.imageData, row.thumbnailImageData, row.signedAttributes, row.maxBundleVersion].compactMap { $0 }
+}
+
+private func childCount(_ row: Contact.Profile) -> Int {
+    (row.phoneNumbers ?? []).count + (row.emailAddresses ?? []).count + (row.postalAddresses ?? []).count
+        + (row.urlAddresses ?? []).count + (row.contactPublicKeys ?? []).count
+}
+
+extension Store {
+    /// A contact with something in every column that names them, a key among it.
+    func addFullContact() throws -> Contact.Profile {
+        var contact = draft()
+        contact.familyName = "Zyxwell"
+        contact.middleName = "Byron"
+        contact.namePrefix = "Ms"
+        contact.nameSuffix = "III"
+        contact.nickname = "Countess"
+        contact.organizationName = "Analytical Engines"
+        contact.departmentName = "Notes"
+        contact.jobTitle = "Analyst"
+        contact.birthday = "1815-12-10"
+        contact.note = "met by the river"
+        contact.imageData = Data(repeating: 0xA1, count: 4_000)
+        contact.thumbnailImageData = Data(repeating: 0xB2, count: 400)
+        let before = Set(try self.manager.fetchAllContacts().map(\.identifier))
+        try self.manager.save(contact: contact)
+
+        let row = try #require(try self.manager.fetchAllContacts().first { !before.contains($0.identifier) })
+        row.phoneticGivenName = try sealed("AY-da")
+        row.phoneticMiddleName = try sealed("BY-ron")
+        row.phoneticFamilyName = try sealed("ZY-kswel")
+        row.signedAttributes = Data(base64Encoded: try sealed("signed"))
+        row.maxBundleVersion = Data(base64Encoded: try sealed("4"))
+        row.contactPublicKeys = [Contact.Profile.Key(
+            material: Data(base64Encoded: try sealed("peer public key")), owner: Data(repeating: 7, count: 32),
+            date: Data(base64Encoded: try sealed("2026-01-01"))!,
+            quantumKeyMaterialEncrypted: Data(base64Encoded: try sealed("quantum material"))
+        )]
+        try self.manager.modelContext.save()
+
+        return row
+    }
+
+    /// Every contact row, read by a context that has nothing cached.
+    func profiles(deleted: Bool) throws -> [Contact.Profile] {
+        try ModelContext(self.container).fetch(FetchDescriptor<Contact.Profile>()).filter { ($0.deletionToken != nil) == deleted }
+    }
+
+    /// The sealed values that name the contact, as they sit in the files.
+    func sealedValues(of row: Contact.Profile) -> [Data] {
+        let children = (row.phoneNumbers ?? []).map(\.value) + (row.emailAddresses ?? []).map(\.value)
+            + (row.postalAddresses ?? []).map(\.street) + (row.urlAddresses ?? []).map(\.value)
+        let keys = (row.contactPublicKeys ?? []).flatMap { [$0.material, $0.quantumKeyMaterialEncrypted] }.compactMap { $0 }
+        let strings = (text(row) + children + [row.identifier]).map { Data($0.utf8) }
+
+        // A part of each: a value longer than a page is split over several.
+        return (strings + blobs(row) + keys).map { $0.prefix(32) }
+    }
+
+    func filesHold(_ bytes: Data) throws -> Bool {
+        try FileManager.default.contentsOfDirectory(at: self.directory, includingPropertiesForKeys: nil)
+            .contains { try Data(contentsOf: $0).range(of: bytes) != nil }
+    }
+
+    /// What builds before the fix did: mark the row and leave everything on it.
+    func markDeleted(_ row: Contact.Profile) throws {
+        row.deletionToken = try Data([1]).encrypt()
+        try self.manager.modelContext.save()
+    }
+}
+
+@Suite("Bug 255 — a deleted contact keeps nothing that names them", .serialized)
+@MainActor
+struct DeletedContactDetailsTests {
+
+    @Test("Deleting a contact keeps the row and empties it", .ambientTestKeyManager)
+    func deletionEmptiesTheRow() throws {
+        let store = try Store()
+        let contact = try store.addFullContact()
+        let identifier = contact.identifier
+        #expect(text(contact).count + blobs(contact).count == 18, "every column that names them is filled")
+        #expect(childCount(contact) == 5)
+
+        try store.manager.deleteContact(identifier: identifier)
+
+        let row = try #require(try store.profiles(deleted: true).first)
+        #expect(text(row) == [])
+        #expect(blobs(row) == [])
+        #expect(childCount(row) == 0)
+        #expect(row.identifier != identifier)
+        #expect(opened(row.identifier).flatMap(UUID.init(uuidString:)) != nil, "as a new contact's does")
+        #expect(try store.rows().allSatisfy { $0.owner == nil && $0.columns.allSatisfy(\.isEmpty) })
+
+        let keys = try ModelContext(store.container).fetch(FetchDescriptor<Contact.Profile.Key>())
+        #expect(keys.allSatisfy { $0.profile == nil && $0.material == nil && $0.owner.isEmpty && $0.quantumKeyMaterialEncrypted == nil })
+
+        try DatabaseMigration.migrateUnlinkedContactRows(modelContext: ModelContext(store.container))
+        #expect(try store.rows() == [])
+        #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<Contact.Profile.Key>()) == 0)
+    }
+
+    @Test("A deleted import no longer says which address-book entry it was", .ambientTestKeyManager)
+    func deletionDropsTheAddressBookIdentifier() throws {
+        let store = try Store()
+        let entry = CNMutableContact()
+        entry.givenName = "Ada"
+        try store.manager.createContacts(from: [entry])
+        let identifier = try #require(try store.manager.fetchAllContacts().first).identifier
+        #expect(opened(identifier) == entry.identifier)
+
+        try store.manager.deleteContact(identifier: identifier)
+
+        let row = try #require(try store.profiles(deleted: true).first)
+        #expect(opened(row.identifier) != entry.identifier)
+        #expect(try !store.filesHold(identifier))
+    }
+
+    @Test("After a delete no file of the store holds what named the contact", .ambientTestKeyManager)
+    func deletedValuesLeaveTheFiles() throws {
+        let store = try Store()
+        let contact = try store.addFullContact()
+        let values = store.sealedValues(of: contact)
+        #expect(try values.allSatisfy { try store.filesHold($0) }, "the search must be able to see what was stored")
+
+        try store.manager.deleteContact(identifier: contact.identifier)
+
+        for value in values {
+            #expect(try !store.filesHold(value))
+        }
+    }
+
+    @Test("Launch empties the rows earlier builds deleted, and no other", .ambientTestKeyManager)
+    func launchEmptiesRowsAlreadyDeleted() throws {
+        let store = try Store()
+        let locations = KeyReseal.Locations(applicationSupport: store.directory, store: store.url)
+        // Once first, so the key reseal is done and rewrites nothing on the launch under test.
+        LaunchSequence.run(context: ModelContext(store.container), locations: locations)
+        let gone = try store.addFullContact()
+        let values = store.sealedValues(of: gone)
+        try store.markDeleted(gone)
+        let kept = try store.addFullContact()
+        let before = (kept.identifier, text(kept), blobs(kept), childCount(kept))
+
+        LaunchSequence.run(context: ModelContext(store.container), locations: locations)
+
+        let row = try #require(try store.profiles(deleted: true).first)
+        #expect(text(row) == [])
+        #expect(blobs(row) == [])
+        #expect(childCount(row) == 0)
+        for value in values {
+            #expect(try !store.filesHold(value))
+        }
+        let live = try #require(try store.profiles(deleted: false).first)
+        #expect(live.identifier == before.0)
+        #expect(text(live) == before.1)
+        #expect(blobs(live) == before.2)
+        #expect(childCount(live) == before.3)
+        #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<Contact.Profile.Key>()) == 1)
+
+        // Nothing left to empty, so the row isn't written again.
+        try DatabaseMigration.migrateEmptyDeletedContacts(modelContext: ModelContext(store.container))
+        #expect(try #require(try store.profiles(deleted: true).first).identifier == row.identifier)
+    }
+
+    /// The screen that deletes a contact is showing it.
+    @Test("A view reading the contact through the main context survives a delete", .ambientTestKeyManager)
+    func mainContextReaderSurvivesADelete() throws {
+        let store = try Store()
+        let contact = try store.addFullContact()
+        let profile = try #require(try store.container.mainContext.fetch(FetchDescriptor<Contact.Profile>()).first)
+        #expect(childCount(profile) == 5)
+
+        try store.manager.deleteContact(identifier: contact.identifier)
+
+        // Reading a deleted row traps, which ends the test process.
+        _ = (profile.phoneNumbers ?? []).map { [$0.label, $0.value] }
+        _ = (profile.contactPublicKeys ?? []).map { [$0.material, $0.owner] }
+
+        _ = try store.container.mainContext.fetch(FetchDescriptor<Contact.Profile>())
+        #expect(childCount(profile) == 0)
     }
 }

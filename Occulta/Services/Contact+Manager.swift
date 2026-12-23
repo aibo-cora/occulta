@@ -395,30 +395,8 @@ class ContactManager {
         /// Storing
         
         if let existing = try self.fetchContact(by: rawIdentifier) {
-            // Assigning a new array only unlinks the old rows, and each would go on holding its sealed value. Empty them
-            // here and let the next launch delete them (`migrateUnlinkedContactRows`): deleting one now traps whatever
-            // still reads it through another context, as the contact's screen does (`bugs.md` Bug 254).
-            existing.phoneNumbers?.forEach { row in
-                row.label = ""
-                row.value = ""
-            }
-            existing.emailAddresses?.forEach { row in
-                row.label = ""
-                row.value = ""
-            }
-            existing.postalAddresses?.forEach { row in
-                row.label = ""
-                row.street = ""
-                row.city = ""
-                row.state = ""
-                row.postalCode = ""
-                row.country = ""
-                row.isoCountryCode = ""
-            }
-            existing.urlAddresses?.forEach { row in
-                row.label = ""
-                row.value = ""
-            }
+            // Assigning a new array only unlinks the old rows, so empty them first.
+            existing.emptyDetailRows()
 
             /// Replace fields with new values
             existing.givenName = encryptedGivenName
@@ -576,6 +554,11 @@ class ContactManager {
             throw ContactManager.Errors.contactNotFound
         }
 
+        // Made before anything changes, so that a failure leaves the contact as it was.
+        guard let replacement = try self.cryptoManager.encrypt(data: Data(UUID().uuidString.utf8))?.base64EncodedString() else {
+            throw Errors.encryptionFailed
+        }
+
         let softDeleted = try self.fetchSoftDeletedContacts()
         if softDeleted.count >= 50, let victim = softDeleted.first {
             self.modelContext.delete(victim)
@@ -608,6 +591,8 @@ class ContactManager {
         for key in contact.contactPublicKeys ?? [] { try self.store(PairingState.empty, in: key) }
 
         contact.deletionToken = try Data([1]).encrypt()
+        // Last, after everything that reads the row or its keys. What follows goes by the old `identifier`.
+        contact.empty(replacingIdentifierWith: replacement)
         Message.Draft.purge(recipientID: identifier, in: self.modelContext)
         Manager.PrekeySecretsManager().deleteAllKeys(for: identifier)
         try self.modelContext.save()

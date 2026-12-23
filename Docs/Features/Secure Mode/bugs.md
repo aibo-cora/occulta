@@ -16635,8 +16635,8 @@ a street]: after import [1,0,1], after one unchanged edit [2,1,2], after deletin
 reading a deleted one traps (`isDeleted` stays false, so it can't be checked). The contact's screen reads through such a
 context. So rows replaced since the last launch stay, empty and unlinked, until the next one.
 
-Nothing is lost: every screen reaches these rows through the contact's relationship, and the rows of live, hidden and deleted
-contacts are not touched. `decisions.md`, "Orphan rows in place instead of deleting them", is about rows freed when a depth is
+Nothing is lost: every screen reaches these rows through the contact's relationship, and the rows a contact holds are not
+touched. `decisions.md`, "Orphan rows in place instead of deleting them", is about rows freed when a depth is
 deactivated. These are not tied to a depth, and the pass does the same at every depth.
 
 Not covered: persistent history records the deletes, without their values (Bug 190), and images taken before the update keep
@@ -16648,3 +16648,42 @@ the rows.
 no replaced value in any file of the store, the purge deletes only unlinked rows, the launch sequence runs it, and a main
 context that read the contact before an edit still can. Simulator, iOS 26.2; not tried on a device, on iOS 18, or by hand in
 the running app.
+
+---
+
+## Bug 255 — A deleted contact keeps everything about the person
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** High: the app tells the person that deleting removes all
+information for the contact, and it removed none of what names them. No screen shows a deleted contact, but an image of the
+device opened with the local DB key holds their name, photo, numbers and public key, and shows that they were deleted.
+
+### What happened
+
+`deleteContact` marked the row with `deletionToken`, scrubbed the depth stamps and the prekey, card, challenge and pairing
+columns, and purged drafts, prekeys, group membership and custody. Names, organisation, photo, birthday, note, phone numbers,
+email, postal and web addresses, signed attributes and public keys stayed, sealed under the local DB key, until the 50-row
+cap happened to evict that row or Erase All Data. An imported contact's `identifier` also stayed, which is its address-book
+entry's and so names the person. Bug 89 and the comment on `migrateCountryOrphans` say a deleted row's content is already
+erased: that assumed key rotation, which has been removed.
+
+### Fix
+
+- `deleteContact` empties the row (`Contact.Profile.empty`): every name, photo, birthday, note, signed attribute and child
+  row, the keys included, and replaces the identifier with a new sealed UUID. The row itself stays, so the number of contacts
+  on disk doesn't change. Emptied child rows are unlinked and deleted at the next launch, as Bug 254's are.
+- `DatabaseMigration.migrateEmptyDeletedContacts` does the same at launch to rows earlier builds marked and left whole.
+  One `save()`, so a failure leaves them for the next launch.
+
+The same for every contact, whatever depth it was at. There is no restore, so nothing the app could show is lost. Keeping the
+details for a restore later was considered and turned down: a restore would have to keep the depth too, which deletion already
+scrubs, or a restored hidden contact would appear under a duress PIN.
+
+Not covered: persistent history records the change, without values (Bug 190); images and backups taken before the update
+keep everything.
+
+### Guard
+
+`DeletedContactDetailsTests` (`OccultaTests/Contacts/ReplacedContactRowsTests.swift`): a delete keeps the row and empties it,
+an imported contact's identifier is replaced, no file of the store holds what named the contact, the launch sequence empties
+rows deleted earlier and leaves live ones as they were, and a main context that read the contact before the delete still can.
+Simulator, iOS 26.2.
