@@ -16572,3 +16572,40 @@ had generated names, and `Drafts/` names files by ID.
 `notes.alice-and-bob` leaves `alice-and-bob` in `Drafts/`. Sanitizing it there needs a fallback for drafts already saved under the old
 name, or their attachment is dropped. Options: `Docs/General/decisions.md`, "Attachment
 metadata and file names: what is still open, 2026-12-22".
+
+---
+
+## Bug 253 — A contact's postal address is never saved, and neither is an imported web address
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** Medium: what the person entered or imported is lost, and nothing
+says so. Nothing is exposed.
+
+### What happened
+
+`Contact.Profile.PostalAddress.init` took seven values and assigned only `label`, so every address row, typed or imported, kept its
+label and six empty strings. Three smaller losses on the same paths:
+
+- `createContacts` sealed an imported entry's web addresses and did not pass them to the new contact.
+- `createContacts` sealed only `street`, dropping the sub-locality and sub-administrative area that `PostalAddress(from:)` means to
+  join to it. That initializer is handed ciphertext, so the join had nothing to work on.
+- `convertToMutableCopy` rebuilt the country from the ISO code alone, so an address-book country with a name and no code read as
+  empty and the next save wrote it that way. Unreachable while nothing was stored.
+
+Nothing can be recovered: the values never reached the store, and importing a contact the app already holds is a no-op. The other
+initializers (`PhoneNumber`, `EmailAddress`, `URLAddress`) assign what they are given.
+
+### Fix
+
+The initializer assigns all seven. `createContacts` joins the street parts before sealing and passes the web addresses on.
+`convertToMutableCopy` falls back to the stored country name when the code gives none.
+
+Both paths that build an address (`createContacts` and `save(contact:)`, which covers hand entry and edits) already sealed every
+field before it reached the model, so no plaintext was waiting behind the initializer. An older row's empty strings read as empty.
+
+No current screen shows or edits an address (`ContactDetailV2`, `FormV2`): they arrive by import and are carried through an edit.
+
+### Guard
+
+`PostalAddressStorageTests` (`OccultaTests/Contacts/PostalAddressStorageTests.swift`): both paths read back field by field, the
+stored columns open to the expected values, no file of an on-disk store holds any part of an address in the clear, an edit keeps the
+address, and an older row reads as empty. Simulator, iOS 26.2; not tried on a device.

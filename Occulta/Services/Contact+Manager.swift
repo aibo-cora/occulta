@@ -160,7 +160,10 @@ class ContactManager {
             
             contact.postalAddresses.forEach { postalAddress in
                 do {
-                    let encryptedStreet = try self.cryptoManager.encrypt(data: postalAddress.value.street.data(using: .utf8))?.base64EncodedString() ?? ""
+                    // Joined before sealing: the model has one street column, and `PostalAddress(from:)` can't join ciphertexts.
+                    let street = [postalAddress.value.street, postalAddress.value.subLocality, postalAddress.value.subAdministrativeArea]
+                        .filter { !$0.isEmpty }.joined(separator: ", ")
+                    let encryptedStreet = try self.cryptoManager.encrypt(data: street.data(using: .utf8))?.base64EncodedString() ?? ""
                     let encryptedCity = try self.cryptoManager.encrypt(data: postalAddress.value.city.data(using: .utf8))?.base64EncodedString() ?? ""
                     let encryptedState = try self.cryptoManager.encrypt(data: postalAddress.value.state.data(using: .utf8))?.base64EncodedString() ?? ""
                     let encryptedPostalCode = try self.cryptoManager.encrypt(data: postalAddress.value.postalCode.data(using: .utf8))?.base64EncodedString() ?? ""
@@ -221,7 +224,8 @@ class ContactManager {
                 thumbnailImageData: encryptedThumbnailImageData,
                 phoneNumbers: encryptedPhoneNumbers.map { Contact.Profile.PhoneNumber(from: $0) },
                 emailAddresses: encryptedEmailAddresses.map { Contact.Profile.EmailAddress(from: $0) },
-                postalAddresses: encryptedPostalAddresses
+                postalAddresses: encryptedPostalAddresses,
+                urlAddresses: encryptedURLs
             )
             
             // visibleThroughDepth is always encrypted, never nil.
@@ -1079,7 +1083,9 @@ extension ContactManager {
             let state       = try decryptString(stored.state)
             let postalCode  = try decryptString(stored.postalCode)
             let countryCode = try decryptString(stored.isoCountryCode)
-            let country     = Contact.Draft.PostalAddress.Country(code: countryCode.uppercased())
+            var country     = Contact.Draft.PostalAddress.Country(code: countryCode.uppercased())
+            // An address-book entry can name a country and carry no code: keep the name, or the next save writes it empty.
+            if country.name.isEmpty { country.name = try decryptString(stored.country) }
             
             var address = Contact.Draft.PostalAddress(
                 label: label,

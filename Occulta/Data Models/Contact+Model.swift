@@ -316,6 +316,12 @@ extension Contact.Profile {
         
         init(label: String = "home", street: String, city: String, state: String, postalCode: String, country: String, isoCountryCode: String) {
             self.label = label
+            self.street = street
+            self.city = city
+            self.state = state
+            self.postalCode = postalCode
+            self.country = country
+            self.isoCountryCode = isoCountryCode
         }
         
         convenience init(from labeled: CNLabeledValue<CNMutablePostalAddress>) {
