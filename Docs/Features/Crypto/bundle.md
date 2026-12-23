@@ -29,11 +29,12 @@ A bundle has two layers: a small **plaintext envelope** and a large **encrypted 
 | Field | Purpose |
 |---|---|
 | `version` | Protocol version. Unknown versions are rejected. |
-| `secrecy` | Key-exchange metadata: mode, ephemeral public key, prekey ID. Used as tamper-evident AAD. |
+| `secrecy` | Key-exchange metadata: mode, ephemeral public key, prekey ID. Used as tamper-evident AAD. In the group format, which every send to a contact on 1.9.0 or later uses, one-to-one messages included, the mode here is `group` and the other two are empty. |
 | `fingerprintNonce` | 16 random bytes, unique per bundle. |
-| `senderFingerprint` | `SHA-256(senderPublicKey ∥ nonce)` — lets the recipient identify who sent this without exposing the sender's key directly. |
+| `senderFingerprint` | Random bytes when every recipient's pairing has a routing key; otherwise `SHA-256(senderPublicKey ∥ nonce)`. See *Sender Anonymity* below. |
+| `group` | Group format only. One slot per recipient, each with its own mode, ephemeral public key, prekey ID, `routingTag` and ML-KEM ciphertext in the clear, plus the wrapped session key. |
 
-Everything in the plaintext envelope is **authenticated** by the AES-GCM tag — any modification causes decryption to fail. An observer can see that a bundle exists and who the sender is (via the fingerprint), but learns nothing about the content.
+`version` and `secrecy` are **authenticated** by the AES-GCM tag: changing either makes decryption fail. `fingerprintNonce` and `senderFingerprint` are not, because they are read before any key is derived. Tampering with them can leave a bundle undeliverable, but can't expose its content. An observer can see that a bundle exists, but learns nothing about the content; whether they can tell who sent it is covered under *Sender Anonymity*.
 
 ### Encrypted Payload (only the recipient can read)
 
@@ -92,7 +93,7 @@ Same as above but without ML-KEM. Used when prekeys are exhausted AND the recipi
 
 ### Authentication and Tamper Detection
 
-AES-256-GCM produces a 128-bit authentication tag that covers both the ciphertext and the Additional Authenticated Data (AAD). The AAD is `version ∥ secrecyContext` (sorted-key JSON, deterministic). Any modification to any part of the bundle — content, mode, ephemeral key, prekey ID, version — causes the tag check to fail immediately. No plaintext is ever returned from a failed bundle.
+AES-256-GCM produces a 128-bit authentication tag that covers both the ciphertext and the Additional Authenticated Data (AAD). The AAD is `version ∥ secrecyContext` (sorted-key JSON, deterministic). Any modification to the content or the AAD — mode, ephemeral key, prekey ID, version — causes the tag check to fail immediately. No plaintext is ever returned from a failed bundle.
 
 ### Forward Secrecy
 
@@ -108,11 +109,35 @@ Those secrets last as long as the pairing, so on their own they leave the forwar
 
 ### Sender Anonymity
 
-The `senderFingerprint` is `SHA-256(senderPublicKey ∥ nonce)`. An observer who does not know the sender's public key cannot determine who sent the bundle. The recipient, who has the sender's public key stored, can verify the fingerprint. The nonce is unique per bundle, so fingerprints cannot be correlated across messages.
+A bundle tells its recipient who sent it in one of two ways, depending on the pairing.
 
-### No Metadata Leakage
+**Routing tag: pairings made in person on 2.0.1 or later.** The exchange gives both phones a shared 32-byte routing key. The recipient's slot carries `routingTag = HMAC-SHA256(routingKey, "occulta-pairing-routing-tag-v1" ∥ nonce)`, and the recipient matches it against the routing key of each contact. When every recipient has a routing key, `senderFingerprint` is random bytes, so knowing the sender's public key says nothing about the bundle. Testing a bundle for its sender takes the routing key, which only the two paired phones hold. Someone who extracts it from either phone can recognise that pairing's bundles, including ones captured earlier.
 
-Prekey batches, shard operations, and other structured payloads are all inside the ciphertext. The plaintext envelope reveals only: that a bundle exists, the protocol version, the key-exchange mode, and the sender fingerprint. No contact names, no payload types, no prekey counts.
+**Identity fingerprint: every other pairing.** `senderFingerprint` is `SHA-256(senderPublicKey ∥ nonce)`. It uses no secret: **anyone who has the sender's public key, which every contact of theirs does, can test a bundle and confirm who sent it**, including bundles captured before they had the key. Without the key, an observer can neither identify the sender nor link two bundles, because the nonce is new each time. The fingerprint doesn't reveal the content or the recipient, and doesn't allow forgery.
+
+Who can recognise the sender, by recipient:
+
+| Bundle sent to | Recognisable by |
+|---|---|
+| A contact paired in person on 2.0.1 or later | Only a holder of that pairing's routing key |
+| A contact paired before 2.0.1 | Anyone with the sender's public key, until the two pair again in person. Updating the app doesn't change it |
+| A group with at least one member whose pairing has no routing key | Anyone with the sender's public key, for the whole bundle |
+| An introduction-card contact | Anyone holding the card key the bundle is sent under, which for the card's issuer is in the card file. The fingerprint uses that key, not the identity key |
+
+A slot whose pairing has no routing key carries a random `routingTag` of the same size, so the field doesn't show which members of a mixed group lack one. Card conversations have no routing key and are specified separately (`Docs/Features/Introduction Cards/SPEC.md` §4.3).
+
+Bundles already sent keep the form they were sent in. Background and status of the remaining cases: `Docs/Features/Secure Mode/bugs.md` Bug 196, and step 17a in `Docs/v2.0.0/HARDENING_STEPS.md`.
+
+### What the Plaintext Reveals
+
+Prekey batches, shard operations, and other structured payloads are all inside the ciphertext. Contact names, payload types and prekey counts can't be read. Sizes can, and not everything inside is padded to a fixed size, so a size can hint at what a bundle carries. An observer can see:
+
+- that a bundle exists, its protocol version, its size and the size of each slot
+- how many recipients it has, in the group format
+- each recipient's key-exchange mode, so whether that slot is forward secret or a fallback, and the ID of the prekey used
+- the sender, but only as described under *Sender Anonymity*
+
+The mode also says something about shards. In the group format a shard travels only in a slot sealed to a one-time prekey, so a long-term fallback slot is known to carry none.
 
 ### Version Pinning
 
