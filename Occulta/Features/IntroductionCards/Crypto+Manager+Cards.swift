@@ -108,17 +108,11 @@ extension Manager.Crypto {
         var introduction: CardIntroduction?
         if case .carol(_, _, let carolIntroduction) = card.bootstrap { introduction = carolIntroduction }
 
-        let payload = OccultaBundle.RecipientPayload(
-            sessionKey:               sessionKeyData,
-            prekeyBatch:              r.pendingBatch,
-            shardMetadataAttempted:   false,
-            senderEphemeralSignature: senderEphemeralSignature,
-            bodyDigest:               bodyDigest,
-            introduction:             introduction
+        // A card conversation has no routing key, so no proof here and no tag below: both are filled.
+        let encodedPayload = try Self.encodedSlotPayload(
+            for: r, sessionKeyData: sessionKeyData, senderEphemeralSignature: senderEphemeralSignature,
+            bodyDigest: bodyDigest, introduction: introduction, slotProof: nil
         )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let encodedPayload = try encoder.encode(payload)
 
         let wrapped: Data
         switch card.bootstrap {
@@ -150,10 +144,7 @@ extension Manager.Crypto {
             wrapped = sealed
         }
 
-        // The field on every slot, real for a half and filler for the rest (§4.2).
-        return OccultaBundle.Recipient(
-            secrecyContext: context, wrappedPayload: wrapped, kemCiphertext: kem?.ciphertext ?? KEMCiphertextFiller.make()
-        )
+        return try Self.slot(secrecyContext: context, wrappedPayload: wrapped, routingTag: nil, kemCiphertext: kem?.ciphertext)
     }
 
     private func freshEphemeralKey() throws -> (privateKey: SecKey, publicKeyData: Data) {
