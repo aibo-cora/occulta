@@ -16572,3 +16572,118 @@ had generated names, and `Drafts/` names files by ID.
 `notes.alice-and-bob` leaves `alice-and-bob` in `Drafts/`. Sanitizing it there needs a fallback for drafts already saved under the old
 name, or their attachment is dropped. Options: `Docs/General/decisions.md`, "Attachment
 metadata and file names: what is still open, 2026-12-22".
+
+---
+
+## Bug 253 — A contact's postal address is never saved, and neither is an imported web address
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** Medium: what the person entered or imported is lost, and nothing
+says so. Nothing is exposed.
+
+### What happened
+
+`Contact.Profile.PostalAddress.init` took seven values and assigned only `label`, so every address row, typed or imported, kept its
+label and six empty strings. Three smaller losses on the same paths:
+
+- `createContacts` sealed an imported entry's web addresses and did not pass them to the new contact.
+- `createContacts` sealed only `street`, dropping the sub-locality and sub-administrative area that `PostalAddress(from:)` means to
+  join to it. That initializer is handed ciphertext, so the join had nothing to work on.
+- `convertToMutableCopy` rebuilt the country from the ISO code alone, so an address-book country with a name and no code read as
+  empty and the next save wrote it that way. Unreachable while nothing was stored.
+
+Nothing can be recovered: the values never reached the store, and importing a contact the app already holds is a no-op. The other
+initializers (`PhoneNumber`, `EmailAddress`, `URLAddress`) assign what they are given.
+
+### Fix
+
+The initializer assigns all seven. `createContacts` joins the street parts before sealing and passes the web addresses on.
+`convertToMutableCopy` falls back to the stored country name when the code gives none.
+
+Both paths that build an address (`createContacts` and `save(contact:)`, which covers hand entry and edits) already sealed every
+field before it reached the model, so no plaintext was waiting behind the initializer. An older row's empty strings read as empty.
+
+No current screen shows or edits an address (`ContactDetailV2`, `FormV2`): they arrive by import and are carried through an edit.
+
+### Guard
+
+`PostalAddressStorageTests` (`OccultaTests/Contacts/PostalAddressStorageTests.swift`): both paths read back field by field, the
+stored columns open to the expected values, no file of an on-disk store holds any part of an address in the clear, an edit keeps the
+address, and an older row reads as empty. Simulator, iOS 26.2; not tried on a device.
+
+---
+
+## Bug 254 — Editing a contact leaves its old phone, email, address and web address rows in the store
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** Medium: values a person removed or replaced stay in the store,
+sealed under the local DB key, for as long as the install lasts. No screen shows them; an image of the device opened with that
+key holds them all, a hidden contact's included.
+
+### What happened
+
+`ContactManager.save(contact:)` replaced a contact's four arrays by assigning new ones. The cascade rule applies only when the
+contact's own row is deleted, so the old rows were unlinked and kept, values and all, one more for each entry on every save.
+Deleting the contact did not reach them. Measured on a store file (Simulator, iOS 26.2), address rows as [total, unlinked, with
+a street]: after import [1,0,1], after one unchanged edit [2,1,2], after deleting the contact [2,1,2].
+
+### Fix
+
+- `save(contact:)` empties every column of the rows it replaces, and scrubs the store after every save (`checkpointStore()`).
+- `DatabaseMigration.migrateUnlinkedContactRows` deletes every such row at launch, the emptied ones and the ones earlier builds
+  left, and `LaunchSequence` scrubs after its passes. One `save()`, so a failure leaves the rows for the next launch.
+
+`save` does not delete them itself: a context that has already read the contact keeps the old rows until it fetches again, and
+reading a deleted one traps (`isDeleted` stays false, so it can't be checked). The contact's screen reads through such a
+context. So rows replaced since the last launch stay, empty and unlinked, until the next one.
+
+Nothing is lost: every screen reaches these rows through the contact's relationship, and the rows a contact holds are not
+touched. `decisions.md`, "Orphan rows in place instead of deleting them", is about rows freed when a depth is
+deactivated. These are not tied to a depth, and the pass does the same at every depth.
+
+Not covered: persistent history records the deletes, without their values (Bug 190), and images taken before the update keep
+the rows.
+
+### Guard
+
+`ReplacedContactRowsTests` (`OccultaTests/Contacts/ReplacedContactRowsTests.swift`): an edit leaves the replaced rows empty and
+no replaced value in any file of the store, the purge deletes only unlinked rows, the launch sequence runs it, and a main
+context that read the contact before an edit still can. Simulator, iOS 26.2; not tried on a device, on iOS 18, or by hand in
+the running app.
+
+---
+
+## Bug 255 — A deleted contact keeps everything about the person
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** High: the app tells the person that deleting removes all
+information for the contact, and it removed none of what names them. No screen shows a deleted contact, but an image of the
+device opened with the local DB key holds their name, photo, numbers and public key, and shows that they were deleted.
+
+### What happened
+
+`deleteContact` marked the row with `deletionToken`, scrubbed the depth stamps and the prekey, card, challenge and pairing
+columns, and purged drafts, prekeys, group membership and custody. Names, organisation, photo, birthday, note, phone numbers,
+email, postal and web addresses, signed attributes and public keys stayed, sealed under the local DB key, until the 50-row
+cap happened to evict that row or Erase All Data. An imported contact's `identifier` also stayed, which is its address-book
+entry's and so names the person. Bug 89 and the comment on `migrateCountryOrphans` say a deleted row's content is already
+erased: that assumed key rotation, which has been removed.
+
+### Fix
+
+- `deleteContact` empties the row (`Contact.Profile.empty`): every name, photo, birthday, note, signed attribute and child
+  row, the keys included, and replaces the identifier with a new sealed UUID. The row itself stays, so the number of contacts
+  on disk doesn't change. Emptied child rows are unlinked and deleted at the next launch, as Bug 254's are.
+- `DatabaseMigration.migrateEmptyDeletedContacts` does the same at launch to rows earlier builds marked and left whole.
+  One `save()`, so a failure leaves them for the next launch.
+
+The same for every contact, whatever depth it was at. There is no restore, so nothing the app could show is lost. Keeping the
+details for a restore later was considered and turned down: a restore would have to keep the depth too, which deletion already
+scrubs, or a restored hidden contact would appear under a duress PIN.
+
+Not covered: persistent history records the change, without values (Bug 190); images and backups taken before the update
+keep everything.
+
+### Guard
+
+`DeletedContactDetailsTests` (`OccultaTests/Contacts/ReplacedContactRowsTests.swift`): a delete keeps the row and empties it,
+an imported contact's identifier is replaced, no file of the store holds what named the contact, the launch sequence empties
+rows deleted earlier and leaves live ones as they were, and a main context that read the contact before the delete still can.
+Simulator, iOS 26.2.

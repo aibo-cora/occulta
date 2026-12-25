@@ -633,6 +633,58 @@ struct DatabaseMigration {
         if didChange { try modelContext.save() }
     }
 
+    /// Empties the contacts that earlier builds marked deleted and left whole (`bugs.md` Bug 255): names, photo, numbers,
+    /// addresses, keys, and the identifier, as `deleteContact` does now.
+    ///
+    /// Migration plan, nothing the app can show is lost: no screen or export reads a deleted contact, and there is no
+    /// restore. Live and hidden contacts are not touched, so the pass does the same at every depth. All rows are
+    /// committed by one `save()`, so a failure leaves them as they were and the next launch tries again. Idempotent: an
+    /// emptied row is not written again.
+    ///
+    /// Runs before `migrateUnlinkedContactRows`, which deletes the rows this unlinks.
+    ///
+    /// - Parameter modelContext: The SwiftData context to fetch and save contacts.
+    static func migrateEmptyDeletedContacts(modelContext: ModelContext) throws {
+        let deleted = try modelContext.fetch(
+            FetchDescriptor<Contact.Profile>(predicate: #Predicate { $0.deletionToken != nil })
+        )
+        let full = deleted.filter(\.holdsDetails)
+        guard !full.isEmpty else { return }
+
+        for contact in full {
+            guard let identifier = try Data(UUID().uuidString.utf8).encrypt()?.base64EncodedString() else {
+                throw MigrationError.hybridKeyUnavailable
+            }
+            contact.empty(replacingIdentifierWith: identifier)
+        }
+        try modelContext.save()
+    }
+
+    /// Deletes the phone, email, postal, URL and key rows that no contact holds (`bugs.md` Bugs 254, 255).
+    ///
+    /// Editing and deleting a contact unlink its old rows. Both empty them first, and this deletes them, with any key row
+    /// no contact holds, at launch, when no screen holds one. Earlier builds didn't empty them either, so theirs still hold
+    /// their sealed values, the values the person had removed among them.
+    ///
+    /// Migration plan, nothing is lost: every screen and export reaches these rows through a contact's relationship, so a
+    /// row with no contact is one the app can't show. The rows a contact holds are not touched, so the pass does the same
+    /// at every depth. All deletes are committed by one `save()`, so a failure leaves every row
+    /// as it was and the next launch tries again. Idempotent: a store with no such row is not written.
+    ///
+    /// - Parameter modelContext: The SwiftData context to fetch and delete rows.
+    static func migrateUnlinkedContactRows(modelContext: ModelContext) throws {
+        var unlinked: [any PersistentModel] = []
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.PhoneNumber>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.EmailAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.PostalAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.URLAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.Key>()).filter { $0.profile == nil }
+        guard !unlinked.isEmpty else { return }
+
+        for row in unlinked { modelContext.delete(row) }
+        try modelContext.save()
+    }
+
     /// Deletes any remaining `GlobalShardConfig` rows, the old depth-0-only global trustee
     /// list. It used to stamp `globalTrusteeDepth = encrypt(0)` on those contacts first (the
     /// shard-custody bug doc, item 3); with Global Trustees retired it stamps nothing, which
