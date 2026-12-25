@@ -245,14 +245,19 @@ extension Contact.Profile {
 
     /// Whether the row still holds anything `empty(replacingIdentifierWith:)` would remove.
     var holdsDetails: Bool {
-        let text = [
+        let birthday: String = self.birthday ?? ""
+        let text: [String] = [
             self.givenName, self.familyName, self.middleName, self.namePrefix, self.nameSuffix, self.nickname,
             self.organizationName, self.departmentName, self.jobTitle,
-            self.phoneticGivenName, self.phoneticMiddleName, self.phoneticFamilyName, self.note, self.birthday ?? ""
+            self.phoneticGivenName, self.phoneticMiddleName, self.phoneticFamilyName, self.note, birthday
         ]
-        let blobs = [self.imageData, self.thumbnailImageData, self.signedAttributes, self.maxBundleVersion]
-        let rows = (self.phoneNumbers?.count ?? 0) + (self.emailAddresses?.count ?? 0) + (self.postalAddresses?.count ?? 0)
-            + (self.urlAddresses?.count ?? 0) + (self.contactPublicKeys?.count ?? 0)
+        let blobs: [Data?] = [self.imageData, self.thumbnailImageData, self.signedAttributes, self.maxBundleVersion]
+        // One count to a line: added up in one expression they are too slow for Xcode 26.2 to type-check.
+        var rows: Int = self.phoneNumbers?.count ?? 0
+        rows += self.emailAddresses?.count ?? 0
+        rows += self.postalAddresses?.count ?? 0
+        rows += self.urlAddresses?.count ?? 0
+        rows += self.contactPublicKeys?.count ?? 0
 
         return text.contains { !$0.isEmpty } || blobs.contains { $0 != nil } || rows > 0
     }

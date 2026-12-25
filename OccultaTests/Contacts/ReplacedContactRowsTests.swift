@@ -71,7 +71,12 @@ fileprivate final class Store {
         let urls = try context.fetch(FetchDescriptor<Contact.Profile.URLAddress>())
             .map { Row(kind: "url", columns: [$0.label, $0.value], owner: $0.profile?.identifier) }
 
-        return (phones + emails + addresses + urls).sorted { ($0.kind, $0.columns[1]) < ($1.kind, $1.columns[1]) }
+        var all: [Row] = phones
+        all += emails
+        all += addresses
+        all += urls
+
+        return all.sorted { ($0.kind, $0.columns[1]) < ($1.kind, $1.columns[1]) }
     }
 
     /// The second column of each row, opened: the number, address, street or URL.
@@ -249,20 +254,30 @@ struct ReplacedContactRowsTests {
 
 /// The columns on a contact's own row that say who it was, the empty ones left out.
 private func text(_ row: Contact.Profile) -> [String] {
-    [
+    let birthday: String = row.birthday ?? ""
+    let all: [String] = [
         row.givenName, row.familyName, row.middleName, row.namePrefix, row.nameSuffix, row.nickname,
         row.organizationName, row.departmentName, row.jobTitle,
-        row.phoneticGivenName, row.phoneticMiddleName, row.phoneticFamilyName, row.note, row.birthday ?? ""
-    ].filter { !$0.isEmpty }
+        row.phoneticGivenName, row.phoneticMiddleName, row.phoneticFamilyName, row.note, birthday
+    ]
+
+    return all.filter { !$0.isEmpty }
 }
 
 private func blobs(_ row: Contact.Profile) -> [Data] {
-    [row.imageData, row.thumbnailImageData, row.signedAttributes, row.maxBundleVersion].compactMap { $0 }
+    let all: [Data?] = [row.imageData, row.thumbnailImageData, row.signedAttributes, row.maxBundleVersion]
+
+    return all.compactMap { $0 }
 }
 
 private func childCount(_ row: Contact.Profile) -> Int {
-    (row.phoneNumbers ?? []).count + (row.emailAddresses ?? []).count + (row.postalAddresses ?? []).count
-        + (row.urlAddresses ?? []).count + (row.contactPublicKeys ?? []).count
+    var count: Int = row.phoneNumbers?.count ?? 0
+    count += row.emailAddresses?.count ?? 0
+    count += row.postalAddresses?.count ?? 0
+    count += row.urlAddresses?.count ?? 0
+    count += row.contactPublicKeys?.count ?? 0
+
+    return count
 }
 
 extension Store {
@@ -307,13 +322,22 @@ extension Store {
 
     /// The sealed values that name the contact, as they sit in the files.
     func sealedValues(of row: Contact.Profile) -> [Data] {
-        let children = (row.phoneNumbers ?? []).map(\.value) + (row.emailAddresses ?? []).map(\.value)
-            + (row.postalAddresses ?? []).map(\.street) + (row.urlAddresses ?? []).map(\.value)
-        let keys = (row.contactPublicKeys ?? []).flatMap { [$0.material, $0.quantumKeyMaterialEncrypted] }.compactMap { $0 }
-        let strings = (text(row) + children + [row.identifier]).map { Data($0.utf8) }
+        var strings: [String] = text(row)
+        strings.append(row.identifier)
+        strings += (row.phoneNumbers ?? []).map(\.value)
+        strings += (row.emailAddresses ?? []).map(\.value)
+        strings += (row.postalAddresses ?? []).map(\.street)
+        strings += (row.urlAddresses ?? []).map(\.value)
+
+        var values: [Data] = strings.map { Data($0.utf8) }
+        values += blobs(row)
+        for key in row.contactPublicKeys ?? [] {
+            if let material = key.material { values.append(material) }
+            if let quantum = key.quantumKeyMaterialEncrypted { values.append(quantum) }
+        }
 
         // A part of each: a value longer than a page is split over several.
-        return (strings + blobs(row) + keys).map { $0.prefix(32) }
+        return values.map { Data($0.prefix(32)) }
     }
 
     func filesHold(_ bytes: Data) throws -> Bool {
