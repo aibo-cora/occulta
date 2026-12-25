@@ -463,9 +463,9 @@ struct PairingSaveTests {
         try cm.modelContext.save()
         #expect(!cm.modelContext.hasChanges)
 
-        // 400 keys do not fit the 16 KiB prekey record, so `installPairingPrekeys` throws, after the card state has been
+        // 5,000 keys do not fit the 80 KiB prekey record, so `installPairingPrekeys` throws, after the card state has been
         // rewritten and before the retired rows and the new row are touched.
-        let tooMany = offer(own: ownBatch(id: 0xCC, keys: 400))
+        let tooMany = offer(own: ownBatch(id: 0xCC, keys: 5_000))
         #expect(throws: PrekeyRecordCodec.CodecError.overCapacity) {
             try cm.update(key: draftKey(routingKey: Data(repeating: 0x02, count: 32), date: "2"), for: paired.identifier, pairing: tooMany)
         }

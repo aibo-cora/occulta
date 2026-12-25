@@ -107,6 +107,8 @@ These are architectural gaps and logical extensions identified from the trajecto
 
 **Prerequisite:** None. Builds on existing group wire format.
 
+> **Conflict, open (2026-12-06):** an Enclave-signed roster is a transferable proof that its members are a group. See `Group Conversations/FINDINGS.md` T-05 before building this.
+
 ---
 
 ### 2. Contact Migration Protocol (Signed Key Rotation)

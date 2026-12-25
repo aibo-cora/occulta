@@ -111,7 +111,7 @@ struct PrekeyRecordCodecFormatTests {
         var record = recordAtEveryLimit()
         record.ownBatches.append(PrekeyRecord.OwnBatch(
             id: randomBytes(16), createdAt: Date(), retiredAt: nil, isPending: false,
-            keys: (0..<100).map { _ in ownKey(withPublicKey: true) }
+            keys: (0..<400).map { _ in ownKey(withPublicKey: true) }
         ))
         #expect(throws: PrekeyRecordCodec.CodecError.overCapacity) { try self.codec.encode(record) }
     }

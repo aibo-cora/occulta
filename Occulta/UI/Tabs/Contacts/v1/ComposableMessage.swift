@@ -48,6 +48,12 @@ struct ComposableMessage: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if !self.vm.membersWithoutKeys.isEmpty {
+                GroupRevokedNoticeV3(names: self.vm.membersWithoutKeys.map(\.name), everyoneRevoked: false)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+            }
+
             if self.vm.messages.isEmpty && self.vm.pendingImports.isEmpty {
                 ContentUnavailableView {
                     Label("Add content", systemImage: "plus.circle")
@@ -95,6 +101,7 @@ struct ComposableMessage: View {
                     .lineLimit(1...5)
                     .tint(.occultaAccent)
                     .autocorrectionDisabled()
+                    .hiddenFromCapture()
 
                 let hasText = !self.vm.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button { self.vm.addText() } label: {
@@ -246,6 +253,7 @@ extension ComposableMessage {
                     }
                 }
             }
+            .hiddenFromCapture()
         }
 
         @ViewBuilder private func itemView(_ item: Item) -> some View {
@@ -312,6 +320,8 @@ extension ComposableMessage {
             }
             .fullScreenCover(isPresented: self.$showingFullScreen) {
                 self.fullScreenContent
+                    .hiddenFromCapture()
+                    .ignoresSafeArea()
             }
         }
 

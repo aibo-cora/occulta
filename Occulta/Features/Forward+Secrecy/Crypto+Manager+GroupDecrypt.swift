@@ -206,7 +206,8 @@ extension Manager.Crypto {
                 senderPublicKey: senderPublicKey,
                 quantumMaterial: quantumMaterial,
                 prekeys: prekeys,
-                pairing: pairing
+                pairing: pairing,
+                kemCiphertext: entry.kemCiphertext
             ) else { continue }
             let wrappingKey = pairing.map { RoutingKey.bind(derivedKey, routingKey: $0.routingKey) } ?? derivedKey
             

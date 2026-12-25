@@ -11,7 +11,11 @@ import Contacts
 import ContactsUI
 
 struct ContactPicker: UIViewControllerRepresentable {
-    var onSelectIdentifiers: ([String]) -> Void   // return identifiers like ContactAccessButton
+    /// The picked contacts, whole. An empty array means the picker was cancelled.
+    ///
+    /// Not identifiers: a contact picked here is outside the app's limited-access set, so a store
+    /// lookup by identifier would not find it.
+    var onSelect: ([CNContact]) -> Void
     
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -20,9 +24,6 @@ struct ContactPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> CNContactPickerViewController {
         let picker = CNContactPickerViewController()
         picker.delegate = context.coordinator
-        
-        // Optional: show only phone numbers
-        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
         
         return picker
     }
@@ -36,23 +37,13 @@ struct ContactPicker: UIViewControllerRepresentable {
             self.parent = parent
         }
         
-        // Single contact selected (fallback)
-        func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
-            self.parent.onSelectIdentifiers([contact.identifier])
-        }
-        
-        // Multiple contacts selected — this is the most similar to ContactAccessButton behavior
+        // Multiple contacts selected. Implementing this makes the picker multi-select.
         func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
-            let identifiers = contacts.map { $0.identifier }
-            
-            self.parent.onSelectIdentifiers(identifiers)
+            self.parent.onSelect(contacts)
         }
         
-        // Optional: selected specific property (e.g. only phone)
-        func contactPicker(_ picker: CNContactPickerViewController, didSelect contactProperty: CNContactProperty) {
-            let identifier = contactProperty.contact.identifier
-            
-            parent.onSelectIdentifiers([identifier])
+        func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+            self.parent.onSelect([])
         }
     }
 }

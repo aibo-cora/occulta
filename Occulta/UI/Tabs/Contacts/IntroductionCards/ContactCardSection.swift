@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 import OccultaFormats
 
 struct ContactCardSection: View {
@@ -17,8 +18,12 @@ struct ContactCardSection: View {
     let name: String
 
     @Environment(ContactManager.self) private var contactManager
+    @Environment(\.openContact)        private var openContact
 
     @State private var creating            = false
+    @State private var importingCardFile   = false
+    @State private var cardImportData: CardImportData?
+    @State private var cardFileError       = false
     @State private var sharing             = false
     @State private var confirmingCancel    = false
     @State private var confirmingDiscard   = false
@@ -56,6 +61,22 @@ struct ContactCardSection: View {
         .sheet(isPresented: self.$creating) {
             CardCreateSheet(profile: self.profile, name: self.name)
         }
+        .fileImporter(isPresented: self.$importingCardFile, allowedContentTypes: [.data]) { result in
+            guard case .success(let url) = result else { return }
+            self.cardImportData = CardImportData(file: url)
+            self.cardFileError = self.cardImportData == nil
+        }
+        .sheet(item: self.$cardImportData) { card in
+            CardImportSheet(data: card.data, contactIdentifier: self.profile.identifier) { request in
+                self.cardImportData = nil
+                if let request { self.openContact(request) }
+            }
+        }
+        .alert(IntroCardCopy.notACard.label, isPresented: self.$cardFileError) {
+            Button("OK") { }
+        } message: {
+            Text(IntroCardCopy.notACard.text)
+        }
         .sheet(isPresented: self.$sharing) {
             if case .issued(_, _, _, _, let expiresAt) = self.state {
                 NavigationStack {
@@ -92,10 +113,21 @@ struct ContactCardSection: View {
 
         if #available(iOS 26, *) {
             CardPrimaryButton(title: IntroCardCopy.createCardButton) { self.creating = true }
+            self.importCardButton(enabled: true)
         } else {
             CardPrimaryButton(title: IntroCardCopy.createCardButton, enabled: false)
+            self.importCardButton(enabled: false)
             CardNotice(tone: .neutral, IntroCardCopy.unavailable)
         }
+    }
+
+    /// For a card this contact sent: imported onto this contact, as Create card makes one for it.
+    private func importCardButton(enabled: Bool) -> some View {
+        Button(IntroCardCopy.importCardButton) { self.importingCardFile = true }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(enabled ? Color.occultaAccent : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .disabled(!enabled)
     }
 
     /// Bob: a card out and unused (W-09).

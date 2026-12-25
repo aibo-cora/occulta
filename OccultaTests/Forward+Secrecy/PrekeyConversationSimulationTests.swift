@@ -64,14 +64,14 @@ private struct Conversation {
         self.now += 60
         var record = try #require(self.records[side])
         let sealedTo: SealedTo
-        if let key = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact") {
+        if let key = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true) {
             sealedTo = .oneTime(key.id)
-        } else if let key = self.bookkeeper.lastResortPrekey(in: record, contactID: "contact") {
+        } else if let key = self.bookkeeper.lastResortPrekey(in: record, contactID: "contact", canSealKEM: true) {
             sealedTo = .lastResort(key.id)
         } else {
             sealedTo = .longTerm
         }
-        let batch = self.bookkeeper.pendingBatch(in: record) { $0.prefix(65) }
+        let batch = self.bookkeeper.pendingBatch(in: record, publicKeyOfBlob: { $0.prefix(65) }, publicKeyOfKEM: { _ in nil })
         self.records[side] = record
         self.log[side, default: []].append(sealedTo)
         try Self.checkLimits(record)

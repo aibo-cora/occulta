@@ -144,5 +144,10 @@ extension Manager.Crypto {
         case invalidPrekeyMaterial
         /// `seal(message:groupID:recipients:)` was called with an empty recipients array.
         case noRecipients
+        /// A key with an ML-KEM half can't be sealed to: no ML-KEM on this phone, no valid exchange secrets for the pairing, or a
+        /// half that won't encapsulate. Never answered with today's derivation (`PQ_FORWARD_SECRECY.md` §3.3).
+        case kemUnavailable
+        /// A key with an ML-KEM half reached the single-recipient form, which has no slot to carry the ciphertext.
+        case kemCiphertextNeedsSlot
     }
 }

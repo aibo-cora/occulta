@@ -32,7 +32,7 @@ struct PrekeyBookkeeper {
     /// `PrekeyBookkeeperEvictionTests` checks it.
     static let maxOwnKeys = 48
     /// Our batch size, and every build's: no build sends more. Holding two such batches from the contact (stage 4)
-    /// next to `maxOwnKeys` of ours is what the codec's 16 KB is budgeted for.
+    /// next to `maxOwnKeys` of ours, each with its ML-KEM half, is what the codec's 80 KiB is budgeted for.
     static let maxInboundKeysPerBatch = 15
     /// The contact's batches the record may hold: the one we're using and the next, appended (stage 4, §3.3).
     static let maxInboundBatches = 2
@@ -43,10 +43,13 @@ struct PrekeyBookkeeper {
     static let refillThreshold = 5
     /// A batch ID is chosen by the sender and stored in the record, twice, so its size is fixed.
     static let batchIDBytes = 16
+    /// An ML-KEM-1024 encapsulation key (§4.1 of `PQ_FORWARD_SECRECY.md`). The contact chooses it, so it is bounded.
+    static let kemPublicKeyBytes = 1_568
 
     enum BookkeeperError: Error, Equatable {
         /// An inbound batch with an ID that isn't 16 bytes, too many keys, a key that isn't a 65-byte public
-        /// key, an over-long key ID, or a last-resort key whose ID isn't a UUID.
+        /// key, an over-long key ID, or a last-resort key whose ID isn't a UUID. Also one with ML-KEM halves that
+        /// are only on some of its keys, aren't 1,568 bytes or fail the modulus check (§4.1).
         case malformedBatch
     }
 
@@ -68,24 +71,47 @@ struct PrekeyBookkeeper {
     /// A key that doesn't load as a P-256 point (`loads`) is dropped on the way and the next is tried: sealing to it
     /// would throw, and the same key would be next every time (Bug 204). `accept` no longer lets one in; this is for a
     /// record that holds one from before.
-    func takeInboundPrekey(from record: inout PrekeyRecord, contactID: String) -> Prekey? {
-        while let first = record.inboundBatches.first, let key = first.keys.first {
-            record.inboundBatches[0].keys.removeFirst()
-            if record.inboundBatches[0].keys.isEmpty {
-                record.inboundBatches.removeFirst()
+    ///
+    /// A key with an ML-KEM half is sealed to with §3.1 only (`PQ_FORWARD_SECRECY.md` §3.3). When the sender can't do that
+    /// (`canSealKEM` is false: no ML-KEM, or the pairing's exchange secrets unreadable) such a key is skipped and left in
+    /// the record, as though this contact's keys had run out: it is never sealed to the old way, and it isn't spent.
+    func takeInboundPrekey(from record: inout PrekeyRecord, contactID: String, canSealKEM: Bool) -> Prekey? {
+        var batchIndex = 0
+        while batchIndex < record.inboundBatches.count {
+            var keys = record.inboundBatches[batchIndex].keys
+            var taken: PrekeyRecord.InboundKey?
+            var position = 0
+            while position < keys.count {
+                let key = keys[position]
+                if key.kemPublicKey != nil, !canSealKEM {
+                    position += 1
+                    continue
+                }
+                keys.remove(at: position)   // used, or dropped as unusable
+                if Self.loads(key.publicKey) {
+                    taken = key
+                    break
+                }
             }
-            guard Self.loads(key.publicKey) else { continue }
-            return Prekey(id: key.id, contactID: contactID, publicKey: key.publicKey)
+            if keys.isEmpty {
+                record.inboundBatches.remove(at: batchIndex)
+            } else {
+                record.inboundBatches[batchIndex].keys = keys
+                batchIndex += 1
+            }
+            if let taken {
+                return Prekey(id: taken.id, contactID: contactID, publicKey: taken.publicKey, kemPublicKey: taken.kemPublicKey)
+            }
         }
         return nil
     }
 
     /// The contact's last-resort key, for when `takeInboundPrekey` finds none left. Not removed: it may be sealed
     /// to again until their next batch replaces it (§3.1). `nil` if it doesn't load as a point, which sends in the
-    /// long-term mode (Bug 204).
-    func lastResortPrekey(in record: PrekeyRecord, contactID: String) -> Prekey? {
-        record.inboundLastResort.flatMap { Self.loads($0.publicKey) ? $0 : nil }
-            .map { Prekey(id: $0.id, contactID: contactID, publicKey: $0.publicKey) }
+    /// long-term mode (Bug 204), and if it has an ML-KEM half the sender can't seal to (`canSealKEM`, as above).
+    func lastResortPrekey(in record: PrekeyRecord, contactID: String, canSealKEM: Bool) -> Prekey? {
+        record.inboundLastResort.flatMap { Self.loads($0.publicKey) && ($0.kemPublicKey == nil || canSealKEM) ? $0 : nil }
+            .map { Prekey(id: $0.id, contactID: contactID, publicKey: $0.publicKey, kemPublicKey: $0.kemPublicKey) }
     }
 
     /// Forgets everything the contact's old phone gave us, because their identity key changed (Bug 194): the one-time
@@ -122,18 +148,33 @@ struct PrekeyBookkeeper {
     /// batch of 16, on the Simulator (`PrekeyGenerationMeasurementTests`, decided 2026-10-11). A key carried over
     /// from before stage 1 has no blob, and its stored public key is used. A key whose blob won't give one is left
     /// out: no message sealed to it could be opened.
-    func pendingBatch(in record: PrekeyRecord, publicKeyOfBlob: (Data) -> Data?) -> OutboundBatch? {
+    ///
+    /// A key with an ML-KEM half sends its encapsulation key too, derived by unwrapping the wrapped seed
+    /// (`publicKeyOfKEM`, `PQ_FORWARD_SECRECY.md` §3.5): it isn't stored, as the P-256 one isn't. A key whose half won't
+    /// give one is left out with the key, so a batch is never mixed.
+    ///
+    /// No batch goes out when every one-time key, or the last-resort key, would be left out: the contact makes the first
+    /// copy of a batch ID final and takes its last-resort key as ours, so such a copy would leave them nothing to seal to
+    /// and refuse the complete one for good. A send where the derivation failed for a moment then carries no batch, and the
+    /// next one tries again (Bug 249). Leaving out only some one-time keys costs nothing lasting: the contact uses one
+    /// of the others, which delivers the batch.
+    func pendingBatch(
+        in record: PrekeyRecord, publicKeyOfBlob: (Data) -> Data?, publicKeyOfKEM: (PrekeyRecord.OwnKey) -> Data?
+    ) -> OutboundBatch? {
         guard let batch = record.ownBatches.first(where: \.isPending) else { return nil }
-        let wire = { (key: PrekeyRecord.OwnKey) in
-            (key.publicKey ?? key.blob.flatMap(publicKeyOfBlob))
-                .map { OccultaBundle.WirePrekey(id: Self.uuidString(key.id), publicKey: $0) }
+        let wire = { (key: PrekeyRecord.OwnKey) -> OccultaBundle.WirePrekey? in
+            guard let publicKey = key.publicKey ?? key.blob.flatMap(publicKeyOfBlob) else { return nil }
+            guard key.kemSealedSeed != nil else {
+                return OccultaBundle.WirePrekey(id: Self.uuidString(key.id), publicKey: publicKey)
+            }
+            return publicKeyOfKEM(key).map {
+                OccultaBundle.WirePrekey(id: Self.uuidString(key.id), publicKey: publicKey, kemPublicKey: $0)
+            }
         }
-        return OutboundBatch(
-            id: batch.id,
-            generatedAt: batch.createdAt,
-            prekeys: batch.keys.compactMap(wire),
-            lastResort: batch.lastResort.flatMap(wire)
-        )
+        let prekeys = batch.keys.compactMap(wire)
+        let lastResort = batch.lastResort.flatMap(wire)
+        guard prekeys.isEmpty == batch.keys.isEmpty, (lastResort == nil) == (batch.lastResort == nil) else { return nil }
+        return OutboundBatch(id: batch.id, generatedAt: batch.createdAt, prekeys: prekeys, lastResort: lastResort)
     }
 
     // MARK: - Receiving from the contact
@@ -161,13 +202,18 @@ struct PrekeyBookkeeper {
         id: Data?, generatedAt: Date, prekeys: [OccultaBundle.WirePrekey], lastResort: OccultaBundle.WirePrekey?,
         onReopenableSlot: Bool, into record: inout PrekeyRecord
     ) throws -> Bool {
-        let keys = prekeys.map { PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey) }
-        let lastResortKey = lastResort.map { PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey) }
+        let keys = prekeys.map { PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey, kemPublicKey: $0.kemPublicKey) }
+        let lastResortKey = lastResort.map {
+            PrekeyRecord.InboundKey(id: $0.id, publicKey: $0.publicKey, kemPublicKey: $0.kemPublicKey)
+        }
         // A last-resort key's ID keys the prekey IDs derived from it, which need it to be a UUID.
         // Every key has to load as a P-256 point, as sealing to it will need: one that doesn't would stop every send to
         // the contact, and to a group they are in (Bug 204).
+        // A batch carries ML-KEM halves on all its keys or none, last-resort key included, and each half has to pass
+        // FIPS 203's modulus check, which CryptoKit's parser doesn't do: it belongs where the key arrives.
         guard id == nil || id?.count == Self.batchIDBytes, Self.fitsLimits(keys), keys.allSatisfy({ Self.loads($0.publicKey) }),
-              lastResortKey.map({ Self.fitsLimits([$0]) && Self.loads($0.publicKey) && UUID(uuidString: $0.id) != nil }) ?? true
+              lastResortKey.map({ Self.fitsLimits([$0]) && Self.loads($0.publicKey) && UUID(uuidString: $0.id) != nil }) ?? true,
+              Self.halvesAreUniformAndValid(keys + (lastResortKey.map { [$0] } ?? []))
         else { throw BookkeeperError.malformedBatch }
 
         if let id {
@@ -203,15 +249,40 @@ struct PrekeyBookkeeper {
     /// the launch migration holds keys carried over from before stage 1, which had looser bounds, to it too.
     static func fitsLimits(_ keys: [PrekeyRecord.InboundKey]) -> Bool {
         keys.count <= Self.maxInboundKeysPerBatch
-            && keys.allSatisfy { $0.publicKey.count == 65 && $0.id.utf8.count <= Self.maxInboundKeyIDBytes }
+            && keys.allSatisfy {
+                $0.publicKey.count == 65 && $0.id.utf8.count <= Self.maxInboundKeyIDBytes
+                    && ($0.kemPublicKey.map { $0.count == Self.kemPublicKeyBytes } ?? true)
+            }
+    }
+
+    /// Whether a batch's keys, last-resort key included, all carry an ML-KEM half or none does, and every half is a
+    /// valid encapsulation key.
+    private static func halvesAreUniformAndValid(_ keys: [PrekeyRecord.InboundKey]) -> Bool {
+        Self.halvesAreUniformAndValid(keys.map(\.kemPublicKey))
+    }
+
+    /// The same, for a batch on the wire: the pairing exchange checks the peer's first batch with it.
+    static func halvesAreUniformAndValid(prekeys: [OccultaBundle.WirePrekey], lastResort: OccultaBundle.WirePrekey?) -> Bool {
+        Self.halvesAreUniformAndValid((prekeys + (lastResort.map { [$0] } ?? [])).map(\.kemPublicKey))
+    }
+
+    private static func halvesAreUniformAndValid(_ halves: [Data?]) -> Bool {
+        let present = halves.compactMap { $0 }
+        guard !present.isEmpty else { return true }
+        return present.count == halves.count && present.allSatisfy(MLKEMKeyCheck.isValidEncapsulationKey1024)
     }
 
     /// The Enclave blob for one of our prekeys, or `nil` when the record doesn't hold it: a legacy key, whose
     /// private half is a keychain item, or no key of ours at all. The caller tries the keychain next.
     func blob(forPrekeyID prekeyID: String, in record: PrekeyRecord) -> Data? {
+        self.ownKey(forPrekeyID: prekeyID, in: record)?.blob
+    }
+
+    /// The record's entry for one of our one-time keys: its blob and, if it has one, its ML-KEM half.
+    func ownKey(forPrekeyID prekeyID: String, in record: PrekeyRecord) -> PrekeyRecord.OwnKey? {
         guard let id = Self.idBytes(prekeyID) else { return nil }
         for batch in record.ownBatches {
-            if let key = batch.keys.first(where: { $0.id == id }) { return key.blob }
+            if let key = batch.keys.first(where: { $0.id == id }) { return key }
         }
         return nil
     }
@@ -221,12 +292,20 @@ struct PrekeyBookkeeper {
     func lastResort(
         matchingPrekeyID prekeyID: String, ephemeralPublicKey: Data, in record: PrekeyRecord
     ) -> (keyID: String, blob: Data)? {
+        guard let key = self.lastResortOwnKey(matchingPrekeyID: prekeyID, ephemeralPublicKey: ephemeralPublicKey, in: record),
+              let blob = key.blob else { return nil }
+        return (Self.uuidString(key.id), blob)
+    }
+
+    /// The record's entry for the last-resort key a derived `prekeyID` names, with its ML-KEM half if it has one.
+    func lastResortOwnKey(
+        matchingPrekeyID prekeyID: String, ephemeralPublicKey: Data, in record: PrekeyRecord
+    ) -> PrekeyRecord.OwnKey? {
         for batch in record.ownBatches.reversed() {
-            guard let key = batch.lastResort, let blob = key.blob else { continue }
-            let keyID = Self.uuidString(key.id)
-            if OccultaBundle.SecrecyContext.lastResortPrekeyID(keyID: keyID, ephemeralPublicKey: ephemeralPublicKey)
+            guard let key = batch.lastResort, key.blob != nil else { continue }
+            if OccultaBundle.SecrecyContext.lastResortPrekeyID(keyID: Self.uuidString(key.id), ephemeralPublicKey: ephemeralPublicKey)
                 == prekeyID {
-                return (keyID, blob)
+                return key
             }
         }
         return nil
@@ -320,19 +399,30 @@ struct PrekeyBookkeeper {
     ///
     /// - Precondition: no batch is pending. The caller checks `hasPendingBatch` first.
     func install(_ blobs: [Data], lastResort: Data? = nil, into record: inout PrekeyRecord, now: Date) {
-        assert(!self.hasPendingBatch(record), "a second pending batch would leave the first one undeliverable")
         let ownKey = { (blob: Data) in PrekeyRecord.OwnKey(id: Self.idBytes(UUID()), blob: blob, publicKey: nil) }
+        self.install(keys: blobs.map(ownKey), lastResort: lastResort.map(ownKey), into: &record, now: now)
+    }
+
+    /// `install` for keys already made, which may carry an ML-KEM half (`kemSealedSeed`): the half is wrapped under the
+    /// key's own ID, so the ID is chosen first (`newOwnKeyID`). A batch holds a half on every key and its last-resort key,
+    /// or on none.
+    func install(keys: [PrekeyRecord.OwnKey], lastResort: PrekeyRecord.OwnKey?, into record: inout PrekeyRecord, now: Date) {
+        assert(!self.hasPendingBatch(record), "a second pending batch would leave the first one undeliverable")
+        assert(Set((keys + (lastResort.map { [$0] } ?? [])).map { $0.kemSealedSeed != nil }).count <= 1, "a batch is all halves or none")
         record.ownBatches.append(PrekeyRecord.OwnBatch(
             id: Self.randomBatchID(),
             createdAt: now,
             retiredAt: nil,
             isPending: true,
-            keys: blobs.map(ownKey),
-            lastResort: lastResort.map(ownKey)
+            keys: keys,
+            lastResort: lastResort
         ))
 
         Self.holdToMaxOwnKeys(&record)
     }
+
+    /// A fresh key ID: a UUID's 16 raw bytes, which a half is wrapped under.
+    static func newOwnKeyID() -> Data { Self.idBytes(UUID()) }
 
     /// A pairing's first batch, made in the exchange before the contact's record could hold it (`bugs.md` Bug 196).
     /// The peer has been sent this batch's public keys with its ID, so it is installed as it stands, pending, and keeps
@@ -420,7 +510,7 @@ struct PrekeyBookkeeper {
         UUID(uuidString: string).map(Self.idBytes)
     }
 
-    private static func uuidString(_ bytes: Data) -> String {
+    static func uuidString(_ bytes: Data) -> String {
         let b = [UInt8](bytes)
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
                            b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15])).uuidString

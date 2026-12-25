@@ -467,7 +467,7 @@ private func storePendingBatch(count: Int, on profile: Contact.Profile) throws -
         isPending: true, keys: keys
     )]
     profile.prekeyRecordEncrypted = try PrekeyRecordCodec().encode(record).encrypt()
-    return try #require(PrekeyBookkeeper().pendingBatch(in: record) { _ in nil })
+    return try #require(PrekeyBookkeeper().pendingBatch(in: record, publicKeyOfBlob: { _ in nil }, publicKeyOfKEM: { _ in nil }))
 }
 
 /// A 1.9.0+ contact whose key material is `publicKey`, with the synthetic ML-KEM material,

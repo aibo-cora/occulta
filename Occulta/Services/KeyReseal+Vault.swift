@@ -326,7 +326,7 @@ extension KeyReseal {
             throw error
         }
 
-        if let store = locations.store { OccultaApp.walCheckpoint(at: store) }
+        if let store = locations.store { StoreScrub.run(at: store) }
         report.form = record.mode
         report.outcome = .rewrapped
     }

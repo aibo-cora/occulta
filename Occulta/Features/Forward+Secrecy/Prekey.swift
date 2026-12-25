@@ -49,6 +49,11 @@ struct Prekey: Codable, Equatable {
     /// the private half — not from hiding the public key.
     let publicKey: Data
 
+    /// The key's ML-KEM-1024 encapsulation key, 1,568 bytes, when the contact's batch carried one
+    /// (`PQ_FORWARD_SECRECY.md` §4.1). A key that has it is sealed to with §3.1, never the old way (§3.3). `nil` for a key
+    /// without a half, and for every legacy keychain key. Absent from the encoding when `nil`.
+    var kemPublicKey: Data? = nil
+
     // MARK: - SE tag
 
     /// The keychain application tag for this prekey's private key.

@@ -77,7 +77,7 @@ The domain label appears only inside the signing payload, never in the file. A l
 
 ## 3. Messages in a card conversation
 
-Every message in a card conversation uses the existing group format (`mode = .group`) with one recipient slot. Both sides run a build that supports cards, so the outer `version` is this build's current one (`.bodyDigestCapable` today). **No new `Version` or `Mode` case**: a card conversation's bundles carry the same visible fields as any 1:1 bundle.
+Every message in a card conversation uses the existing group format (`mode = .group`) with one recipient slot. Both sides run a build that supports cards, so the outer `version` is this build's current one (`.bodyDigestCapable` today). **No new `Version` or `Mode` case**: a card conversation's bundles carry the same visible fields as any 1:1 bundle. *(2026-12-23, 2.1.0:)* where a card slot has no real value for a field, it carries random bytes of the same size: `routingTag`, and `slotProof` inside the sealed payload. Ordinary and card slots are assembled by the same two functions, `encodedSlotPayload` and `slot`. Card slots from 2.0.1 to 2.0.5 lack both fields, and still open.
 
 Inside a card conversation, wherever the existing code uses the identity key, it uses the sender's card keys instead:
 
@@ -112,7 +112,7 @@ Full material maps onto the existing type with no change: `QuantumKeyMaterial(en
 
 ### 4.3 Bootstrap slot layout
 
-The `Recipient` is unchanged on the wire:
+The `Recipient` has the fields of any slot; `routingTag` and `kemCiphertext`, added since, are filled as §3 says and left out here:
 
 ```
 Recipient {
@@ -130,11 +130,13 @@ BootstrapLayer (binary) {
 - Their `prekeyID` is a **random** version-4 UUID. It names no key, and it fills a field that every forward-secret slot carries and readers expect: `deriveInboundKey` requires one.
 - Nothing in the slot matches anything on the card.
 
-**Bob's slots** go to a key in Carol's batch, as usual, or long-term between the card agreement keys if he has used her batch up.
+**Bob's slots** go to a key in Carol's batch, as usual, or long-term between the card agreement keys if he has used her batch up. *2026-12-03:* under the proposed post-quantum forward secrecy, Carol's
+introduction batch carries ML-KEM halves, and Bob's slots to it use that design's key in place of `K_inner` below
+(`Docs/Features/Crypto/PQ_FORWARD_SECRECY.md` §7.3, D-PQ11).
 
 **A routing key per pairing (`Secure Mode/bugs.md` Bug 196, 2.0.1).** Not built for cards, and deliberately: a card conversation
 uses the two card agreement keys, new for every card, in place of the identity keys, so the identity-key link between two
-pairings of one person (the bug) doesn't arise here, and a conversation has no routing tag. The header's fingerprint stays
+pairings of one person (the bug) doesn't arise here, and a conversation has no routing tag of its own (its slots carry a random one, §3). The header's fingerprint stays
 SHA-256(card key ‖ nonce), which a holder of the card file can compute. The entry's step 6, tagging bootstrap slots with
 HMAC(card key, nonce) and deriving a routing key from `ss1` and `ss2` once both sides hold them, is **deferred by the owner to a later release (2026-11-04)**.
 A later in-person meeting is a new pairing: it derives its own routing key at the exchange and, between two 2.0.1 phones, also makes a
@@ -161,7 +163,7 @@ key pair for the pairing (`Exchange.pairing`: the prekey batch, two P-256 pair k
 - **Carol** never takes that path: nothing is sealed to her card agreement key, so a forward-secret slot naming a prekey she doesn't hold is refused as a missing prekey without trying the key. `openCardSlot` reports how far each slot got (`CardSlotFailure`) in DEBUG logs only; the user-facing text is the same for every stage, so it can't be used to tell which keys a phone holds.
 - A side out of bootstrap tries only the ordinary key, except that Carol also accepts a late bootstrap from Bob.
 
-Nothing on the wire says which one it is.
+Nothing on the wire says which one it is, except a bootstrap slot's size (§4.5).
 
 ### 4.4 The introduction (Carol's bootstrap messages)
 
@@ -406,6 +408,7 @@ These are recorded from the Swift implementation into `OccultaTests/Interop/Inte
 ## 11. Tests
 
 FINDINGS' action-item tests, plus these:
+- Every card slot, bootstrap or not, has the visible fields of an ordinary slot, and past the bootstrap the same length. A slot without `routingTag` and `slotProof` still opens (`CardSlotFieldsTests`).
 - A card that differs in any byte fails recognition, as does a file of 1,769 or 1,771 bytes.
 - An expired card is refused at import and on arrival, at every depth.
 - Redemption by the second, not the first, of Carol's bootstrap messages, followed by the first arriving: both open.

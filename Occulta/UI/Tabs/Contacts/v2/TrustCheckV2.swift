@@ -2,9 +2,11 @@
 //  TrustCheckV2.swift
 //  Occulta
 //
-//  "Trust Check" — a scenario-first entry point at the bottom of Contact.DetailsV2
-//  that routes a plain-language event about a contact to whichever existing
-//  security/identity action already addresses it. No new cryptography: every
+//  "Trust Check" — a scenario-first entry point, opened from the Contacts tab
+//  ("Help") and from the bottom of Contact.DetailsV2, that routes a
+//  plain-language event to whichever existing security/identity action already
+//  addresses it. What it says lives in TrustCheckPlaybook.swift; the contact
+//  picker is TrustCheckPicker.swift. No new cryptography: every
 //  destination here (Revoke Key, Identity Challenge, the Visibility toggle)
 //  reuses the app's existing security primitives directly — this is now the
 //  sole surface for Revoke Key and the Visibility toggle, not a duplicate of
@@ -13,6 +15,8 @@
 //
 
 import SwiftUI
+import SwiftData
+import CryptoKit
 
 // MARK: - Eligibility
 
@@ -57,8 +61,9 @@ extension Contact {
                 self.showSheet = true
             } label: {
                 HStack(spacing: 11) {
-                    Image(systemName: "checkmark.shield")
+                    Image(systemName: "cross.fill")
                         .font(.system(size: 18))
+                        .foregroundStyle(Color.occultaDanger)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Trust Check")
                             .font(.system(size: 16, weight: .medium))
@@ -97,40 +102,88 @@ extension Contact {
 
 // MARK: - Sheet
 
-private struct TrustCheckSheetV2: View {
-    let profile: Contact.Profile
+/// Where the sheet can go from its scenario list. Only identifiers and enum cases: the chosen scenario and contact
+/// live in the navigation stack's state, never anywhere that outlives the sheet.
+enum TrustCheckRoute: Hashable {
+    case picker(TrustScenario)
+    case remedy(TrustScenario, identifier: String?)
+}
+
+/// The one Trust Check sheet. From the Contacts tab it has no contact (`profile` nil) and asks which, when the
+/// scenario is about one; from contact detail it has one and skips the picker.
+struct TrustCheckSheetV2: View {
+    let profile: Contact.Profile?
 
     @Environment(\.dismiss) private var dismissSheet
     @Environment(ContactManager.self) private var contactManager
+    @Environment(Manager.Security.self) private var security
 
-    @State private var showRevokeConfirm = false
+    @Query(Contact.Profile.descriptor) private var contacts: [Contact.Profile]
 
-    private var canRevokeKey: Bool { self.profile.trustCheckCanRevokeKey }
-    private var canChallenge: Bool { self.profile.trustCheckCanChallenge }
+    private static let rowInsets = EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 12)
 
     private var isSensitive: Bool {
-        self.contactManager.isSensitive(self.profile.identifier)
+        guard let profile = self.profile else { return false }
+
+        return self.contactManager.isSensitive(profile.identifier)
     }
 
-    private var displayName: String {
-        let name = self.profile.givenName.decrypt()
-        return name.isEmpty ? "this contact" : name
+    /// A contact the picker or the detail screen named, among the ones visible at this depth.
+    private func resolve(_ identifier: String?) -> Contact.Profile? {
+        guard let identifier else { return nil }
+
+        if let profile = self.profile, profile.identifier == identifier { return profile }
+
+        return ContactListFilter(depth: self.security.currentDepth)?
+            .listing(self.contacts).visible
+            .first { $0.contact.identifier == identifier }?.contact
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    self.header
+        // The one derivation of the local DB key for this pass: every field it opens is opened under it, since each
+        // `decrypt()` would derive afresh and this body runs on every push and pop.
+        let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
+        let names = self.profile.map { TrustCheckNames.names(of: $0, key: key) }
+        let name = names.map { TrustCheckNames.firstName(given: $0.given) }
+        let scenarios = TrustScenario.offered(forContactIn: self.profile.map { TrustCheckNames.status(of: $0, key: key) })
 
-                    VStack(spacing: 10) {
-                        if self.canRevokeKey { self.revokeCard }
-                        if self.canChallenge { self.challengeCard }
-                        self.hideCard
+        NavigationStack {
+            List {
+                Section {
+                    self.header(names: names)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+
+                ForEach(TrustSection.groups(of: scenarios), id: \.section) { group in
+                    Section {
+                        ForEach(group.scenarios, id: \.self) { scenario in
+                            NavigationLink(value: self.route(for: scenario)) {
+                                self.row(
+                                    icon: scenario.icon,
+                                    tint: scenario.tint,
+                                    title: scenario.title(name: name),
+                                    subtitle: scenario.subtitle
+                                )
+                            }
+                            .listRowInsets(Self.rowInsets)
+                        }
+                    } header: {
+                        self.sectionHeader(group.section.header)
                     }
                 }
-                .padding(16)
+
+                if let profile = self.profile, let name {
+                    Section {
+                        self.hideRow(for: profile, name: name)
+                            .listRowInsets(Self.rowInsets)
+                    } header: {
+                        self.sectionHeader(TrustSection.settingHeader)
+                    }
+                }
             }
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Trust Check")
             .navigationBarTitleDisplayMode(.inline)
@@ -139,119 +192,250 @@ private struct TrustCheckSheetV2: View {
                     Button("Close") { self.dismissSheet() }
                 }
             }
+            .navigationDestination(for: TrustCheckRoute.self) { route in
+                switch route {
+                case .picker(let scenario):
+                    TrustCheckPickerV2(scenario: scenario)
+                case .remedy(let scenario, let identifier):
+                    TrustCheckRemedyV2(scenario: scenario, profile: self.resolve(identifier)) { self.dismissSheet() }
+                }
+            }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                avatarGradientV2(for: self.profile.identifier)
-                Text(self.displayName.initials)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 44, height: 44)
-            .clipShape(Circle())
+    private func route(for scenario: TrustScenario) -> TrustCheckRoute {
+        if let profile = self.profile { return .remedy(scenario, identifier: profile.identifier) }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("What happened with \(self.displayName)?")
-                    .font(.system(size: 16, weight: .bold))
+        return scenario.needsContact ? .picker(scenario) : .remedy(scenario, identifier: nil)
+    }
+
+    @ViewBuilder
+    private func header(names: (given: String, family: String)?) -> some View {
+        if let profile = self.profile, let names {
+            let name = TrustCheckNames.firstName(given: names.given)
+
+            HStack(spacing: 12) {
+                TrustCheckAvatar(identifier: profile.identifier, givenName: names.given, familyName: names.family, size: 44)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("What happened with \(name)?")
+                        .font(.system(size: 16, weight: .bold))
+                    Text("Pick what's going on — you'll land on the right action")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("What happened?")
+                    .font(.system(size: 22, weight: .bold))
                 Text("Pick what's going on — you'll land on the right action")
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
         }
     }
 
-    private var revokeCard: some View {
-        Button(role: .destructive) {
-            self.showRevokeConfirm = true
-        } label: {
-            self.scenarioCard(
-                icon: "key.horizontal.fill",
-                tint: Color.occultaDanger,
-                title: "\(self.displayName)'s phone was lost or stolen",
-                subtitle: "Revoke the key so it's no longer trusted"
-            )
-        }
-        .buttonStyle(.plain)
-        .confirmationDialog("Warning", isPresented: self.$showRevokeConfirm) {
-            Button("Revoke", role: .destructive) {
-                try? self.contactManager.reset(identity: self.profile.identifier)
-                self.dismissSheet()
-            }
-        } message: {
-            Text("A new key exchange needs to happen after revoking this contact's public key. Are you sure?")
-        }
+    private func sectionHeader(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .textCase(nil)
     }
 
-    private var challengeCard: some View {
+    private func hideRow(for profile: Contact.Profile, name: String) -> some View {
         NavigationLink {
-            ChallengeDestinationV2(profile: self.profile)
-        } label: {
-            self.scenarioCard(
-                icon: "checkmark.shield",
-                tint: Color.occultaAccent,
-                title: "I got a suspicious call or message from \(self.displayName)",
-                subtitle: "Confirm the key still answers"
-            )
-        }
-    }
-
-    private var hideCard: some View {
-        NavigationLink {
-            HideDestinationV2(profile: self.profile)
+            HideDestinationV2(profile: profile)
         } label: {
             if self.isSensitive {
-                self.scenarioCard(
+                self.row(
                     icon: "eye",
                     tint: Color.occultaVerified,
-                    title: "Mark \(self.displayName) safe again",
+                    title: "Mark \(name) safe again",
                     subtitle: "Remove Secure Mode protection"
                 )
             } else {
-                self.scenarioCard(
+                self.row(
                     icon: "eye.slash",
                     tint: Color.occultaVerified,
-                    title: "Hide \(self.displayName) if my phone is forced open",
+                    title: "Hide \(name) if my phone is forced open",
                     subtitle: "Move into Secure Mode protection"
                 )
             }
         }
     }
 
-    private func scenarioCard(icon: String, tint: Color, title: String, subtitle: String) -> some View {
-        HStack(spacing: 14) {
+    private func row(icon: String, tint: Color, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(tint)
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 38, height: 38)
+            .frame(width: 28, height: 28)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
                 Text(subtitle)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private extension TrustScenario {
+    var icon: String {
+        switch self {
+        case .suspiciousMessage: "checkmark.shield"
+        case .lostPhone:         "key.horizontal.fill"
+        case .newPhone:          "iphone"
+        case .notVerified:       "exclamationmark.circle"
+        case .strangerCard:      "person.crop.rectangle"
+        case .fileWontOpen:      "doc.text.magnifyingglass"
+        case .signedText:        "signature"
+        case .other:             "questionmark.circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .suspiciousMessage: Color.occultaAccent
+        case .lostPhone:         Color.occultaDanger
+        case .newPhone:          Color.blue
+        case .notVerified:       Color.occultaWarn
+        case .strangerCard, .fileWontOpen, .signedText, .other: Color.gray
+        }
+    }
+}
+
+// MARK: - Remedy
+
+/// What to do, for this scenario and this contact's state: the contact's avatar and name, numbered steps, and the
+/// action when there is one. Revoke is here so it is reachable from the top level; the confirmation names the contact.
+private struct TrustCheckRemedyV2: View {
+    let scenario: TrustScenario
+    let profile: Contact.Profile?
+    /// Closes the whole sheet. This view is pushed, so its own `dismiss` would only pop it.
+    let onFinished: () -> Void
+
+    var body: some View {
+        // One derivation of the local DB key for this pass, as in the sheet.
+        let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey()
+
+        ScrollView {
+            if self.scenario.needsContact && self.profile == nil {
+                Text("This contact is no longer available.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(16)
+            } else {
+                self.remedyBody(key: key)
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Trust Check")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func remedyBody(key: SymmetricKey?) -> some View {
+        let names = self.profile.map { TrustCheckNames.names(of: $0, key: key) }
+        let status = self.profile.map { TrustCheckNames.status(of: $0, key: key) } ?? .pending
+        let name = names.map { TrustCheckNames.firstName(given: $0.given) }
+        let remedy = TrustRemedy.make(for: self.scenario, status: status, canRevoke: self.profile?.trustCheckCanRevokeKey ?? false)
+        let content = remedy.content(for: self.scenario, status: status, name: name)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            if let profile = self.profile, let names {
+                HStack(spacing: 12) {
+                    TrustCheckAvatar(identifier: profile.identifier, givenName: names.given, familyName: names.family, size: 44)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(TrustCheckNames.fullName(given: names.given, family: names.family))
+                            .font(.system(size: 16, weight: .bold))
+                        Text(status.trustCheckLabel)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(status.color)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(status.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                }
+            }
+
+            Text(content.heading)
+                .font(.system(size: 22, weight: .bold))
+
+            VStack(spacing: 10) {
+                ForEach(Array(content.steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .top, spacing: 12) {
+                        if content.steps.count > 1 {
+                            Text("\(index + 1)")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Color.occultaAccent)
+                                .frame(width: 26, height: 26)
+                                .background(Color.occultaAccent.opacity(0.14), in: Circle())
+                        }
+
+                        Text(step)
+                            .font(.system(size: 14.5))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(14)
+                    .background(Color(.secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+
+            if let footnote = content.footnote {
+                Text(footnote)
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
 
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.tertiary)
+            if let profile = self.profile, let name {
+                self.action(for: remedy, profile: profile, name: name)
+            }
         }
-        .padding(15)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(0.10), radius: 10, y: 5)
+        .padding(16)
+    }
+
+    @ViewBuilder
+    private func action(for remedy: TrustRemedy, profile: Contact.Profile, name: String) -> some View {
+        switch remedy {
+        case .revoke:
+            NavigationLink {
+                RevokeKeyV2(identifier: profile.identifier, displayName: name, onRevoked: self.onFinished)
+            } label: {
+                Label(RevokeConfirmationCopy.button(name: name), systemImage: "key.horizontal.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Color.occultaDanger, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+
+        case .challenge:
+            NavigationLink {
+                ChallengeDestinationV2(profile: profile)
+            } label: {
+                Label("Send \(name) a Challenge", systemImage: "checkmark.shield")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Color.occultaAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .padding(.top, 8)
+
+        case .meetInPerson, .alreadyVerified, .explain:
+            EmptyView()
+        }
     }
 }
 

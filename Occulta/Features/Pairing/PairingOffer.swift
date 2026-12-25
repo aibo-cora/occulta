@@ -53,9 +53,19 @@ struct PairingOffer: Equatable {
             self.lastResort  = wire.lastResort
         }
 
-        /// The digest the transcript carries (`RoutingKey.batchDigest`): the same bytes the sender computes over this batch.
+        /// Whether the batch carries ML-KEM halves (`PQ_FORWARD_SECRECY.md` §4.1): on its keys and its last-resort key, or on
+        /// none (`PairingOffer.accepted` refuses a mixed one).
+        var carriesHalves: Bool {
+            self.prekeys.contains { $0.kemPublicKey != nil } || self.lastResort?.kemPublicKey != nil
+        }
+
+        /// The digest the transcript carries: the same bytes the sender computes over this batch. `RoutingKey.batchDigestV2`
+        /// when the batch carries halves, which puts each one in the digest, so one stripped or swapped in the exchange changes
+        /// the words; `RoutingKey.batchDigest`, unchanged, otherwise.
         var digest: Data {
-            RoutingKey.batchDigest(id: self.id, generatedAt: self.generatedAt, prekeys: self.prekeys, lastResort: self.lastResort)
+            self.carriesHalves
+                ? RoutingKey.batchDigestV2(id: self.id, generatedAt: self.generatedAt, prekeys: self.prekeys, lastResort: self.lastResort)
+                : RoutingKey.batchDigest(id: self.id, generatedAt: self.generatedAt, prekeys: self.prekeys, lastResort: self.lastResort)
         }
     }
 
@@ -110,7 +120,10 @@ struct PairingOffer: Equatable {
 
     /// Our pending batch in wire form: what the identity message carries.
     static func wireBatch(of record: PrekeyRecord) -> OccultaBundle.SealedPayload.PrekeySyncBatch? {
-        PrekeyBookkeeper().pendingBatch(in: record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:)).map {
+        PrekeyBookkeeper().pendingBatch(
+            in: record, publicKeyOfBlob: Manager.PrekeySecretsManager.publicKey(ofBlob:),
+            publicKeyOfKEM: ContactManager.kemPublicKey(of:)
+        ).map {
             OccultaBundle.SealedPayload.PrekeySyncBatch(
                 generatedAt: $0.generatedAt, prekeys: $0.prekeys, id: $0.id, lastResort: $0.lastResort
             )
@@ -136,12 +149,19 @@ extension PairingOffer {
     /// equal to one of ours (a reflection). A malformed ML-DSA key alone is dropped and the P-256 pair stays.
     ///
     /// Never checked against other contacts' keys: a refusal that depended on a hidden contact would reveal it.
+    ///
+    /// A batch that carries ML-KEM halves is refused unless both phones advertised them in their discovery messages
+    /// (`bothAdvertisedKEMPrekeys`), or if the halves are on only some of its keys or fail FIPS 203's modulus check
+    /// (`PQ_FORWARD_SECRECY.md` §4.1). One rule on both sides keeps the two digests in agreement.
     static func accepted(
         _ field: Exchange.PairingField, ours: OwnPairKeys, ourIdentity: Data?, peerIdentity: Data,
-        isPoint: (Data) -> Bool = PrekeyBookkeeper.loads
+        bothAdvertisedKEMPrekeys: Bool, isPoint: (Data) -> Bool = PrekeyBookkeeper.loads
     ) -> (batch: Batch, keys: PeerPairKeys)? {
         let agreement = field.agreementKey, signing = field.signingKey
         guard isPoint(agreement), isPoint(signing) else { return nil }
+        guard PrekeyBookkeeper.halvesAreUniformAndValid(prekeys: field.prekeyBatch.prekeys, lastResort: field.prekeyBatch.lastResort),
+              bothAdvertisedKEMPrekeys || !Batch(field.prekeyBatch).carriesHalves
+        else { return nil }
         // The batch's keys too: one that isn't a point would stop every send to this contact (Bug 204).
         guard field.prekeyBatch.prekeys.allSatisfy({ isPoint($0.publicKey) }),
               field.prekeyBatch.lastResort.map({ isPoint($0.publicKey) }) ?? true
@@ -168,12 +188,15 @@ extension PairingOffer {
 
     /// A scratch record holding one fresh pending batch: the batch size's one-time keys and a last-resort key, all
     /// made in the Enclave, the same as `ContactManager.installFreshBatch(into:)` makes for a contact.
+    ///
+    /// With `withHalves`, every key and the last-resort key also carry an ML-KEM half, or none do: the same keys
+    /// `ContactManager.installFreshBatch` makes. The exchange sets it when both phones advertised ML-KEM prekeys.
     @MainActor
-    static func makeOwnPrekeys(now: Date = Date()) throws -> PrekeyRecord {
+    static func makeOwnPrekeys(withHalves: Bool, now: Date = Date()) throws -> PrekeyRecord {
         let batchSize = Manager.PrekeySecretsManager.defaultBatchSize
-        let blobs = try Manager.PrekeySecretsManager().generateEnclaveKeys(count: batchSize + 1)
+        let keys = try Manager.PrekeySecretsManager().generateOwnKeys(count: batchSize + 1, withHalves: withHalves)
         var record = PrekeyRecord.empty
-        PrekeyBookkeeper().install(Array(blobs.prefix(batchSize)), lastResort: blobs[batchSize], into: &record, now: now)
+        PrekeyBookkeeper().install(keys: Array(keys.prefix(batchSize)), lastResort: keys[batchSize], into: &record, now: now)
         return record
     }
 
