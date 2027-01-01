@@ -13836,9 +13836,10 @@ replay is `.notOurs`. With the coordinator showing failure for `.notOurs` again,
 
 ## Bug 167 — Identity challenges and responses can be recognised by their size
 
-**Status:** Open — needs a decision. Found 2026-10-12 in the security review of prekey continuity stage 3.
+**Status:** Fixed for group-format challenges, 2027-01-01, by filling every group-format body to a fixed size. The old
+format is **open, needs a decision** (see "What remains"). Found 2026-10-12 in the security review of prekey continuity stage 3.
 
-**Target:** `v2.0.0`. Present since identity challenges shipped.
+**Target:** `v2.1.0`. Present since identity challenges shipped.
 
 ### Severity: Low (forensic)
 
@@ -13852,16 +13853,27 @@ Anyone collecting `.occ` files can therefore pick them out by size, whichever ke
 Prekey continuity stage 3 moves challenges to the group format so they stop standing out once long-term bundles
 are rare (§3.4). That change alone doesn't achieve it, because of the size.
 
-### Fix — open, needs a decision
+### Fix
+
+*2027-01-01:* the first option below, for bundle bodies. A challenge, a response and a text of up to about 16,000
+characters now have one body length (Bundle SPEC §4.2.2, `BundlePadding`). The options as first written:
 
 - **Pad every bundle body to size buckets.** Hides challenges among messages of the same bucket, and message
   lengths generally. Costs traffic, and touches every send path.
 - **Drop the fallback text from group-format challenges.** Only new-tier contacts receive those, so the text
   serves no one. Makes the body smaller, not less recognisable; useful only alongside padding.
 
+### What remains
+
+- **The old format.** A challenge to a contact below `.bodyDigestCapable` still uses `sealIdentityBundle`, which isn't
+  filled. It ends when the contact updates.
+- **The slots.** Their lengths aren't filled. A challenge's slot is built like a message's to the same contact, so this
+  doesn't tell the two apart.
+
 ### Guard
 
-None yet.
+`BundlePaddingLeakTests.oneLengthForEveryKind` sends a text, a challenge, a response and a message with no text through
+`ContactManager.encryptBundle` in both layouts and compares the body lengths.
 
 ---
 

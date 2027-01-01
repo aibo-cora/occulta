@@ -54,7 +54,9 @@ enum BundleOutput {
                 total += file.content?.count ?? 0
             }
         }
-        try memoryGuard.checkSend(plaintextLength: total)
+        // The filler is held in memory with the rest (`BundlePadding`).
+        let padded = BundlePadding.paddedLength(hidden: BundlePadding.reserve, visible: UInt64(total))
+        try memoryGuard.checkSend(plaintextLength: Int(padded))
 
         basket.files = try basket.files.map { file in
             guard let url = file.url, let attachments else { return file }
