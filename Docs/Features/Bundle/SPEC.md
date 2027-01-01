@@ -123,6 +123,7 @@ Offset  Size  Field
 4       N     metadata_json: UTF-8 JSON object (see §4.2.1)
 4+N     8     message_length: u64
 12+N    M     message: raw binary Basket bytes (see §4.3)
+12+N+M  F     filler: random bytes, ignored by readers (see §4.2.2)
 ```
 
 #### 4.2.1 `metadata_json` schema
@@ -147,6 +148,30 @@ receivers read its absence as `nil`. In a group `RecipientPayload`, `expectedSha
 older receiver reads `true` with no list as "delete every piece you hold from me".
 
 `appVersion` is the sender's current app version string (e.g. `"1.9.0"`). Receivers use this to update the contact's stored `maxBundleVersion`. See §6.
+
+#### 4.2.2 Filler
+
+From 2.1.0, a group-format bundle's body is filled up to a fixed size, so the file's length doesn't show what is in it
+(`bugs.md` Bug 167). `BundlePadding` in `OccultaFormats` has the sizes. The length of the plaintext is
+
+```
+size(roundUp(h, 16 KiB) + v)
+```
+
+- ***v*, the visible bytes:** the message, and in the streamed layout every streamed file. The user chose these.
+- ***h*, the hidden bytes:** everything else in the plaintext, which is the metadata and the length prefixes.
+- **`size(n)`** is the smallest of 32 KiB, 64 KiB, 128 KiB and so on, doubling to 8 MiB, that holds *n*. Above 8 MiB it
+  is the next multiple of 8 MiB.
+
+**Why *h* is rounded first.** Someone choosing the text can lengthen it until the file jumps to the next size. If the size
+were chosen from *h* + *v*, where it jumps would give *h*. Rounded to a whole 16 KiB first, *h* doesn't move the jump
+until it passes 16 KiB, which ordinary metadata doesn't.
+
+**Readers ignore bytes after the message.** Every release since 1.8.2 does, so the filler needs no version, tier or
+negotiation. A reader must never require the message to end the payload.
+
+Not filled: a bundle to a contact on a build before 1.9.0, and an old-format identity challenge. The slots (§4.4) aren't
+filled either, so their lengths still vary with what they carry.
 
 ### 4.3 Basket
 
@@ -397,6 +422,7 @@ These rules apply to all current and future implementations of the binary format
 5. **`fingerprintNonce` and `senderFingerprint` are routing-only.** They are not in the AAD. Tampered values make the bundle unroutable; they cannot compromise the ciphertext.
 6. **Version numbers are monotonically increasing and never reused.** Even retired versions (v2, never shipped) retain their slot.
 7. **JSON nested more than 64 levels is refused**, in every JSON block (§4.2.1, §4.3.1, §4.4). A writer never produces it, so no existing bundle is affected.
+8. **Bytes after the message in a `SealedPayload` must be ignored**, not rejected (§4.2.2).
 
 ---
 
@@ -408,6 +434,9 @@ These rules apply to all current and future implementations of the binary format
 | 10 MB photo | ~23.7 MB | ~10 MB + ~1 KB |
 | 1 KB text message | ~2.4 KB | ~1 KB + ~1 KB |
 | Overhead (fixed) | (4/3)³ ≈ 2.37× | 167 B header + metadata JSON |
+
+These are the sizes before filler. From 2.1.0 a body is at least 32 KiB, and at worst a little over twice its length up to 8 MiB
+(§4.2.2). Above that, filler adds at most 8 MiB and 16 KiB.
 
 ---
 

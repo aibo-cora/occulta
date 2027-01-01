@@ -105,6 +105,9 @@ Offset    Size   Field
 *P* = 4 + *M* + Σ*Lᵢ*, exactly. A receiver that reaches the final chunk with bytes left over, or with a file still
 short, rejects the bundle (§5.3).
 
+From 2.1.0 the sender chooses *M* so that *P* is one of the fixed sizes in `SPEC.md` §4.2.2. The filler is inside the
+manifest, after the message (§4.4), never after the last file, where this check would reject it.
+
 File boundaries exist only inside the encryption. On the wire the stream is uniform fixed-size chunks (§9).
 
 ### 4.3 Chunk stream
@@ -166,6 +169,9 @@ change:
 
 This matches the split `buildOwnedBasket` already makes: `.file` content goes to disk, everything else stays in
 memory. Streamed files appear in §4.2 in the order the basket lists them.
+
+From 2.1.0 filler follows the message, inside the manifest and counted in *M* (`SPEC.md` §4.2.2). It stops at the 16 MiB
+cap, so filler never makes a send fail. The stream is then the cap and the files, which shows nothing about the metadata.
 
 `FileMeta` is private to `WireHandle`. The new key is optional, so the existing codec reads and writes both layouts.
 A sender whose manifest would exceed 16 MiB refuses the send. A receiver rejects `manifest_length` > 16 MiB before
@@ -297,6 +303,8 @@ Before the one-shot work, compare the estimate with `os_proc_available_memory()`
 | Receive | 2*T* + 64 MiB | `BundleError.tooLargeForDevice`; "too large to open on this iPhone" |
 | Send | 4*P* + 64 MiB | refuse the send; "too large to send until the recipient updates" |
 
+From 2.1.0 *P* on the send side counts the filler (`SPEC.md` §4.2.2).
+
 The guard refuses outright; there is no "try anyway". A refusal changes nothing: no prekey taken, nothing written.
 The messages name no contact or depth, and the guard behaves the same at every depth.
 
@@ -392,9 +400,11 @@ app's memory.
 
 **Bundle on the wire.** An observer sees the header, *T*, and the group envelope.
 
-- **Size.** *T* gives *P* exactly, as the combined ciphertext's length does today. Chunks are fixed-size and file
-  boundaries are inside the encryption, so the number of attachments, their sizes, and the text length are not
-  visible. Today only the total is visible too.
+- **Size.** *T* gives *P* exactly, as the combined ciphertext's length does in the inline layout. From 2.1.0 *P* is one
+  of a few fixed sizes (`SPEC.md` §4.2.2), so it shows roughly how large the message and its files are together, and
+  nothing about the metadata. Before 2.1.0 it was the exact total. Chunks are fixed-size and file boundaries are inside
+  the encryption, so the number of attachments and their separate sizes are not visible.
+- **Slots.** Their lengths are in the group envelope and aren't filled.
 - **Version byte.** `0x0A` says the sender runs 2.0.0 or later. `0x04` already separates 1.8.2+ from older senders,
   and the envelope separates 1.9.0+. This is the same kind of information.
 

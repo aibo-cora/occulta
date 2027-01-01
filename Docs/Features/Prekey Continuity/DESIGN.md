@@ -477,8 +477,8 @@ named like message files, sent messages aren't stored, and prekey records are a 
 leaves the same traces as a message. Refusing a challenge in a bundle with more than one slot was rejected: the
 slot list isn't under the digest, so anyone handling the file could add one and get the challenge refused.
 
-Still open, needs a decision: challenges are recognisable by size whatever key seals them (Bug 167), so the
-format change alone doesn't stop them standing out.
+The format change alone didn't stop challenges standing out, since their size gave them away (Bug 167). From 2.1.0 every
+group-format body is filled to a fixed size, so it no longer does.
 
 ---
 
@@ -1094,7 +1094,8 @@ names (messages before a new contact's first reply) is closed for pairings betwe
 accepted, for a pairing where either phone was on 2.0.0. Found since, and **open, needing a decision**, though none blocks a
 stage:
 - **Bug 156's residual:** a key whose message was lost stays until the contact moves to a newer batch.
-- **Bug 167:** identity challenges and responses are recognisable by size, whatever key seals them (§3.4).
+- **Bug 167:** an identity challenge in the old format is recognisable by its size. In the group format this is fixed from
+  2.1.0 (§3.4).
 - **Bug 243:** the exchange's first batch is readable by a relay that forwards it unchanged, so the bundles sealed
   to that batch can be matched (§3.2).
 - **Making 2.0.0 the minimum sender** (Bug 165): refusing every group bundle without a body digest, which

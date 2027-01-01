@@ -148,7 +148,7 @@ extension Manager.Crypto {
         var outerAAD = try OccultaBundle.computeAdditionalAuthentication(version: .v4, secrecy: context.outerSecrecy)
         outerAAD.append(context.blind)
 
-        let payloadData = try WireHandle.encode(payload: context.payload)
+        let payloadData = try WireHandle.encodePadded(payload: context.payload)
 
         guard let ciphertext = try AES.GCM.seal(
             payloadData, using: context.sessionKey, nonce: AES.GCM.Nonce(), authenticating: outerAAD
@@ -186,10 +186,10 @@ extension Manager.Crypto {
         )
 
         // The manifest, framed, and the length of everything the stream will hold.
-        let manifest = try BodyStream.Manifest.frame(payload: context.payload)
-        var plaintextLength = UInt64(manifest.count)
-        for source in files.sources { plaintextLength += source.length }
-        let layout = try BodyStream.Layout(plaintextLength: plaintextLength)
+        var streamedLength: UInt64 = 0
+        for source in files.sources { streamedLength += source.length }
+        let manifest = try BodyStream.Manifest.framePadded(payload: context.payload, streamedLength: streamedLength)
+        let layout = try BodyStream.Layout(plaintextLength: UInt64(manifest.count) + streamedLength)
 
         // The header first: it names the stream's length. The slots need the digest, so they and the sections
         // come last, after the stream.

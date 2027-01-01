@@ -274,9 +274,21 @@ public struct WireHandle {
         return w.result
     }
 
+    /// `encode(payload:)` with filler after the message, which brings the inline body to one of `BundlePadding`'s sizes.
+    public static func encodePadded(payload: OccultaBundle.SealedPayload) throws -> Data {
+        var encoded = try Self.encode(payload: payload)
+        encoded.append(try BundlePadding.filler(BundlePadding.fillerLength(
+            hidden: encoded.count - payload.message.count, visible: UInt64(payload.message.count)
+        )))
+        return encoded
+    }
+
     // MARK: - Payload: decode
 
-    /// Decode binary `SealedPayload` bytes produced by `encode(payload:)`.
+    /// Decode binary `SealedPayload` bytes produced by `encode(payload:)` or `encodePadded(payload:)`.
+    ///
+    /// Bytes after the message are filler and are ignored, in every release since 1.8.2. Senders depend on it, so this
+    /// must never become a check that nothing follows.
     public static func decode(payload data: Data) throws -> OccultaBundle.SealedPayload {
         var r = Reader(data)
 
