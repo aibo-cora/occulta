@@ -238,7 +238,7 @@ final class AttachmentManager: Sendable {
         guard let loader = ResourceLoader(fileURL: url, contactKey: self.contactKey) else {
             return AVPlayer()
         }
-        let asset  = AVURLAsset(url: Self.occattURL(for: url))
+        let asset  = AVURLAsset(url: Self.playerURL)
         asset.resourceLoader.setDelegate(loader, queue: .global(qos: .userInitiated))
         let item = AVPlayerItem(asset: asset)
         // Limit pre-buffering — content is local so stalling is not a concern.
@@ -260,9 +260,9 @@ final class AttachmentManager: Sendable {
 
     // MARK: Private
 
-    private static func occattURL(for fileURL: URL) -> URL {
-        URL(string: "occatt://\(fileURL.lastPathComponent)")!
-    }
+    /// Only its scheme matters: AVFoundation can't open `occatt`, so it asks the `ResourceLoader`, which has the file's
+    /// own URL. The file's name stays out of it, since a name with a space or a bracket makes no valid URL.
+    private static let playerURL = URL(string: "occatt://attachment")!
 }
 
 // MARK: - Header (101 bytes)
