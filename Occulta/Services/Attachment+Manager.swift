@@ -146,37 +146,6 @@ final class AttachmentManager: Sendable {
         }
     }
 
-    // Extracts a thumbnail from raw (plaintext) video data. Writes to a protected
-    // temp file, grabs frame 0, then immediately deletes the temp file.
-    static func videoThumbnail(from data: Data, fileExtension ext: String) async -> UIImage? {
-        try? await withCheckedThrowingContinuation { continuation in
-            let tmp = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(ext)
-            
-            guard (try? data.writeProtected(to: tmp)) != nil else {
-                continuation.resume(throwing: AttachmentError.invalidImageData)
-                return
-            }
-
-            let asset = AVURLAsset(url: tmp)
-            let gen   = AVAssetImageGenerator(asset: asset)
-
-            gen.appliesPreferredTrackTransform = true
-            gen.maximumSize                    = CGSize(width: 600, height: 600)
-            gen.generateCGImageAsynchronously(for: .zero) { cgImage, _, error in
-                defer { try? FileManager.default.removeItem(at: tmp) }
-                if let cgImage {
-                    continuation.resume(returning: UIImage(cgImage: cgImage))
-                } else if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(throwing: AttachmentError.invalidImageData)
-                }
-            }
-        }
-    }
-
     // MARK: Read
 
     /// Plaintext length of a sealed file, from its header alone. Nothing is decrypted.
@@ -248,14 +217,6 @@ final class AttachmentManager: Sendable {
         // AVFoundation holds a weak reference to the delegate — retain it on the player.
         objc_setAssociatedObject(player, &AssociatedKeys.loader, loader, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return player
-    }
-
-    // MARK: Share / export
-
-    /// Returns a `UIActivityItemProvider` that decrypts the file on a background
-    /// thread and hands the plaintext `Data` to the share sheet.
-    func shareProvider(at url: URL, filename: String, contentType: UTType) -> UIActivityItemProvider {
-        ShareProvider(fileURL: url, filename: filename, contentType: contentType, contactKey: self.contactKey)
     }
 
     // MARK: Private
@@ -413,22 +374,19 @@ private enum Decryptor {
         guard bytes.prefix(4).elementsEqual(Header.magic) else { throw AttachmentError.invalidHeader }
         guard bytes[4] == Header.version                  else { throw AttachmentError.unsupportedVersion }
 
-        let chunkSize     = Int(UInt32(bigEndianBytes: bytes[5..<9]))
-        let chunkCount    = Int(UInt64(bigEndianBytes: bytes[9..<17]))
-        let plaintextSize = Int(UInt64(bigEndianBytes: bytes[17..<25]))
-        let nonceData     = bytes[25..<37]
-        let keySalt       = Data(bytes[37..<69])
-        let storedMac     = Data(bytes[69..<101])
+        let keySalt   = Data(bytes[37..<69])
+        let storedMac = Data(bytes[69..<101])
 
         let fileKey     = derivedFileKey(contactKey: contactKey, salt: keySalt)
         let computedMac = Data(HMAC<SHA256>.authenticationCode(for: bytes[..<69], using: fileKey))
         guard computedMac == storedMac else { throw AttachmentError.headerMACFailed }
 
+        // Read only once authenticated: a damaged size above `Int.max` would trap here.
         return Header(
-            chunkSize:     chunkSize,
-            chunkCount:    chunkCount,
-            plaintextSize: plaintextSize,
-            baseNonce:     try AES.GCM.Nonce(data: nonceData),
+            chunkSize:     Int(UInt32(bigEndianBytes: bytes[5..<9])),
+            chunkCount:    Int(UInt64(bigEndianBytes: bytes[9..<17])),
+            plaintextSize: Int(UInt64(bigEndianBytes: bytes[17..<25])),
+            baseNonce:     try AES.GCM.Nonce(data: bytes[25..<37]),
             keySalt:       keySalt
         )
     }
@@ -602,48 +560,6 @@ private final class ResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
         let trimStart = offset - first * h.chunkSize
         return Data(plaintext[trimStart..<(trimStart + clampedLength)])
     }
-}
-
-// MARK: - Share Provider
-
-// UIActivityItemProvider is @MainActor in UIKit. Stored properties are nonisolated
-// so that item and activityViewController can run on UIKit's background thread.
-private final class ShareProvider: UIActivityItemProvider, @unchecked Sendable {
-    nonisolated let fileURL:     URL
-    nonisolated let filename:    String
-    nonisolated let contentType: UTType
-    nonisolated let contactKey:  SymmetricKey
-
-    nonisolated init(fileURL: URL, filename: String, contentType: UTType, contactKey: SymmetricKey) {
-        self.fileURL     = fileURL
-        self.filename    = filename
-        self.contentType = contentType
-        self.contactKey  = contactKey
-        super.init(placeholderItem: Data())
-    }
-
-    nonisolated override init(placeholderItem item: Any) {
-        self.fileURL     = URL(fileURLWithPath: "")
-        self.filename    = ""
-        self.contentType = .data
-        self.contactKey  = SymmetricKey(size: .bits256)
-        super.init(placeholderItem: item)
-    }
-
-    // Called on a background thread by UIActivityViewController.
-    nonisolated override var item: Any {
-        (try? Decryptor.all(at: self.fileURL, contactKey: self.contactKey)) ?? Data()
-    }
-
-    nonisolated override func activityViewController(
-        _ ac: UIActivityViewController,
-        subjectForActivityType type: UIActivity.ActivityType?
-    ) -> String { self.filename }
-
-    nonisolated override func activityViewController(
-        _ ac: UIActivityViewController,
-        dataTypeIdentifierForActivityType type: UIActivity.ActivityType?
-    ) -> String { self.contentType.identifier }
 }
 
 // MARK: - Errors

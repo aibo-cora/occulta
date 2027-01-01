@@ -16687,3 +16687,36 @@ keep everything.
 an imported contact's identifier is replaced, no file of the store holds what named the contact, the launch sequence empties
 rows deleted earlier and leaves live ones as they were, and a main context that read the contact before the delete still can.
 Simulator, iOS 26.2.
+
+---
+
+## Bug 262 — A received attachment that doesn't decrypt is exported as an empty file
+
+**Status:** Fixed (`v2.1.0`). In the shipped 2.0.5. **Severity:** Low: nothing is exposed, but the person is handed an empty
+file as if it were the attachment.
+
+### What happened
+
+- The share sheet's item decrypted the file when asked for it and returned empty data if that failed. An item can't report
+  a failure, so nothing was said.
+- It decrypted the whole file with no memory check. A streamed message carries files of any size, so a large one could run
+  the app out of memory (not reproduced).
+- Found beside it: a sealed file's sizes were converted to `Int` before the header was authenticated, so a damaged header
+  crashed the app. Only files this device wrote reach that code; a sender can't cause it.
+
+### Fix
+
+- `AttachmentManager.shareProvider` checks the size in the header against `MemoryGuard`, then opens every chunk and drops its
+  plaintext, and only then does the share sheet open. Either failure shows an alert instead. The whole file is decrypted again
+  once an app is picked, so its plaintext is not in memory while the sheet waits. The app never writes it to disk.
+- Turned down: decrypting once, before the sheet opens, which keeps the plaintext in memory until the sheet closes; and checking
+  only the header and the length, which misses changed bytes; and decrypting once, after the pick, with an alert on failure,
+  since the picked app is already involved by then. So a large file is decrypted twice.
+- Left: a file that goes away between the check and the pick is still exported empty, and the memory check is not repeated.
+- `parseHeader` reads the sizes after the header's MAC passes.
+- `AttachmentManager.videoThumbnail`, which nothing called, wrote a video's plaintext to `tmp/`. Removed.
+
+### Guard
+
+`AttachmentExportTests` and `AttachmentHeaderTests`. Simulator, iOS 26.2. The share sheet and the alerts were not tried by hand,
+and the real memory limit was not tried on a device: the Simulator can't measure it.
