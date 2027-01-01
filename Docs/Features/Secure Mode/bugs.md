@@ -6511,8 +6511,8 @@ exact severity through the new mechanism — found and closed before any code wa
 *Implementation, worked out and stress-tested* below for the corrected design, now built exactly as
 specified there and covered by `ShardHandbackAttestationTests.swift` (9 tests, including the specific
 single-attacker case the review caught). **Remedy 3 (explicit confirmation before an automatic import
-mutates the vault) is the only piece of the original three-part remedy still open** — kept as
-defense-in-depth on top of remedy 2, not load-bearing on its own; see *Remedy* below.
+mutates the vault) is in** — opening a backup file asks "Restore from this backup?" before anything
+is restored. *Corrected 2027-01-02: this sentence still called it open, and only defense-in-depth.*
 
 **A consequence of remedy 1, found and closed the same day.** Every group `reconstructBEK` sees
 on an existing-BEK device now fails immediately via `bekAlreadyPresent` — so the "success" branch
@@ -15732,7 +15732,7 @@ bundles for the swap; **the Multipeer/NearbyInteraction exchange itself has not 
 > secret) comes from a pair of keys and the identity ECDH together. "Secret" in the older text is "routing key" in the code.
 > Read "Stage 2" at the end first.
 
-**Number:** filed as Bug 194 on `v2.1.0/passphrase-independent-spaces`, whose docs still say 194 (rollout §8 item 30
+**Number:** filed as Bug 194 on `v2.1.0/passphrase-independent-spaces`, whose docs said 194 until 2026-11-12 (rollout §8 item 30
 and its Related table, `decisions.md`, the `PASSPHRASE_*` docs). `release/v2.1.0` already holds a different Bug 194
 (stale inbound prekeys, PR #156), so this is Bug 196 here. ~~The references on that branch need renumbering there.~~
 *Renumbered when that branch's commits were merged into `release/v2.1.0` (2026-11-12).*
