@@ -362,6 +362,83 @@ struct DatabaseMigration {
         if didChange { try modelContext.save() }
     }
 
+    /// Rewrites every contact's prekey record at version 3's capacity (`PQ_FORWARD_SECRECY.md` §9, step 3), so that
+    /// every row is one size again after the ML-KEM halves made the record 80 KiB.
+    ///
+    /// One pass over every row, live, soft-deleted and empty, for the reason `migratePrekeyRecords` gives: a row's size
+    /// shows without any key, so converting rows as they are opened would leave the contacts not visible at the depth in
+    /// use as the old size. It runs after `migratePrekeyRecords`, which writes the rows it creates at the new size, and
+    /// before anything else writes a record.
+    ///
+    /// Whatever a row at another size held, it ends at the new size, because a row left at the old one stands out
+    /// against the rest without any key (§9, §10):
+    ///
+    /// - **Live row whose record reads.** Decrypted, decoded whichever version, and encoded again: every key is kept
+    ///   and nothing changes but the capacity.
+    /// - **Live row that doesn't decrypt or doesn't decode.** The record `ContactManager.prekeyRecord(for:)` already
+    ///   reads it as, sealed: empty, with legacy keys marked in use. This build loses nothing it could use. The
+    ///   launch migrations run only once the reseal has succeeded, and it has moved every row's field under the one
+    ///   local key, so a row that doesn't decrypt now is stranded, not waiting to be moved.
+    /// - **Soft-deleted row.** No keys are kept for a deleted contact, so the sealed empty record when its
+    ///   `deletionToken` decrypts, and random bytes at the new sealed size when it doesn't, as `migratePrekeyRecords`
+    ///   decides, whatever the old field held.
+    /// - **A row already at the new size** is left byte-identical, so a second launch rewrites nothing. The size is
+    ///   that of a sealed empty record, which every sealed record shares.
+    ///
+    /// Saved in batches, so a crash midway leaves rows of both sizes and the next launch finishes them. Skips v1 rows
+    /// until `migrateToV2` has converted them, and rows with no record, which `migratePrekeyRecords` writes.
+    ///
+    /// The local DB key is derived once, before any row, and held for the whole pass. A row it fails to open then failed
+    /// with the key in hand, so it is unreadable and not out of reach: if the key were derived again for each row, one that
+    /// became unavailable midway (a device that locks during a long pass) would make every row after it look unreadable,
+    /// and each would be overwritten.
+    ///
+    /// - Throws: `hybridKeyUnavailable` before touching any row, when the local DB key can't be derived, and the same if
+    ///   it can't seal later. The pass then retries at the next unlock.
+    static func migratePrekeyRecordCapacity(modelContext: ModelContext) throws {
+        guard let key = try? Manager.Ambient.keyManager.createHybridLocalEncryptionKey() else {
+            throw MigrationError.hybridKeyUnavailable
+        }
+        let codec = PrekeyRecordCodec()
+        let seal = { (record: PrekeyRecord) throws -> Data in
+            guard let sealed = try codec.encode(record).encrypt(using: key) else { throw MigrationError.hybridKeyUnavailable }
+            return sealed
+        }
+        let current = try seal(.empty).count
+        let v1 = EncryptionScheme.v1_identityDerived.rawValue
+        let contacts = try modelContext.fetch(
+            FetchDescriptor<Contact.Profile>(predicate: #Predicate { $0.encryptionScheme != v1 })
+        )
+        var unsaved = 0
+
+        for contact in contacts {
+            guard let field = contact.prekeyRecordEncrypted, field.count != current else { continue }
+
+            if let token = contact.deletionToken {
+                contact.prekeyRecordEncrypted = token.decrypt(using: key) == Data([1])
+                    ? try seal(.empty)
+                    : Data.randomBytes(current)
+            } else if let plaintext = field.decrypt(using: key), let record = try? codec.decode(plaintext) {
+                contact.prekeyRecordEncrypted = try seal(record)
+            } else {
+                var unreadable = PrekeyRecord.empty
+                unreadable.legacyKeys = .inUse
+                contact.prekeyRecordEncrypted = try seal(unreadable)
+            }
+
+            unsaved += 1
+            if unsaved == Self.prekeyRecordSaveBatch {
+                try modelContext.save()
+                unsaved = 0
+            }
+        }
+
+        if unsaved > 0 { try modelContext.save() }
+    }
+
+    /// Rows rewritten between saves by `migratePrekeyRecordCapacity`.
+    private static let prekeyRecordSaveBatch = 50
+
     /// A live row's record from its old one; see `migratePrekeyRecords`. Also `ContactManager.prekeyRecord(for:)`'s
     /// for a row the launch pass didn't reach.
     static func carriedOverPrekeyRecord(from old: Data?) -> PrekeyRecord {
@@ -554,6 +631,58 @@ struct DatabaseMigration {
         }
 
         if didChange { try modelContext.save() }
+    }
+
+    /// Empties the contacts that earlier builds marked deleted and left whole (`bugs.md` Bug 255): names, photo, numbers,
+    /// addresses, keys, and the identifier, as `deleteContact` does now.
+    ///
+    /// Migration plan, nothing the app can show is lost: no screen or export reads a deleted contact, and there is no
+    /// restore. Live and hidden contacts are not touched, so the pass does the same at every depth. All rows are
+    /// committed by one `save()`, so a failure leaves them as they were and the next launch tries again. Idempotent: an
+    /// emptied row is not written again.
+    ///
+    /// Runs before `migrateUnlinkedContactRows`, which deletes the rows this unlinks.
+    ///
+    /// - Parameter modelContext: The SwiftData context to fetch and save contacts.
+    static func migrateEmptyDeletedContacts(modelContext: ModelContext) throws {
+        let deleted = try modelContext.fetch(
+            FetchDescriptor<Contact.Profile>(predicate: #Predicate { $0.deletionToken != nil })
+        )
+        let full = deleted.filter(\.holdsDetails)
+        guard !full.isEmpty else { return }
+
+        for contact in full {
+            guard let identifier = try Data(UUID().uuidString.utf8).encrypt()?.base64EncodedString() else {
+                throw MigrationError.hybridKeyUnavailable
+            }
+            contact.empty(replacingIdentifierWith: identifier)
+        }
+        try modelContext.save()
+    }
+
+    /// Deletes the phone, email, postal, URL and key rows that no contact holds (`bugs.md` Bugs 254, 255).
+    ///
+    /// Editing and deleting a contact unlink its old rows. Both empty them first, and this deletes them, with any key row
+    /// no contact holds, at launch, when no screen holds one. Earlier builds didn't empty them either, so theirs still hold
+    /// their sealed values, the values the person had removed among them.
+    ///
+    /// Migration plan, nothing is lost: every screen and export reaches these rows through a contact's relationship, so a
+    /// row with no contact is one the app can't show. The rows a contact holds are not touched, so the pass does the same
+    /// at every depth. All deletes are committed by one `save()`, so a failure leaves every row
+    /// as it was and the next launch tries again. Idempotent: a store with no such row is not written.
+    ///
+    /// - Parameter modelContext: The SwiftData context to fetch and delete rows.
+    static func migrateUnlinkedContactRows(modelContext: ModelContext) throws {
+        var unlinked: [any PersistentModel] = []
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.PhoneNumber>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.EmailAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.PostalAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.URLAddress>()).filter { $0.profile == nil }
+        unlinked += try modelContext.fetch(FetchDescriptor<Contact.Profile.Key>()).filter { $0.profile == nil }
+        guard !unlinked.isEmpty else { return }
+
+        for row in unlinked { modelContext.delete(row) }
+        try modelContext.save()
     }
 
     /// Deletes any remaining `GlobalShardConfig` rows, the old depth-0-only global trustee

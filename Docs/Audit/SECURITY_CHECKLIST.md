@@ -396,6 +396,15 @@ not an oversight. `file:line` references are to the commit named in the sign-off
       every import and `encrypt` fails closed; there is no plaintext path left. Covered by
       `ComposeStagingTests`. Plaintext drafts from earlier builds are sealed in place on load
       (`ComposeViewModel.adopt`) — see `Docs/Features/Message Persistence/FINDINGS.md`.
+- [x] Photos and image files attached inside the app are stripped before they are sealed (Bug 251)
+      — `ComposeViewModel.strippedImage`, through `ShareSession.stripEXIF`. An image that can't be stripped, or holds more
+      than one picture, is refused and nothing is staged. Guards: `ComposeAttachmentMetadataTests`.
+- [ ] Attached media carries no location or camera metadata
+      — **open, needs a decision.** Video is sent with its metadata by both routes; the share route passes through an image
+      it can't strip (WebP, SVG). The full list is under Bug 251.
+- [x] A picked file is staged in `tmp/` under a random name, not its own (Bug 252)
+      — the real name is only in the sealed `File` metadata. Guards: `ComposeStagedNameTests`. A `Drafts/` copy still
+      takes the unsanitized extension: **open, needs a decision** (Bug 252).
 - [x] Compose staging files are removed on view disappear, encrypt-and-share completion, and
       individual message delete
       — three `removeItem` paths in `ComposeViewModel.swift:397, 403, 411`.
@@ -452,7 +461,7 @@ not an oversight. `file:line` references are to the commit named in the sign-off
       a set of *overrides* onto the source's metadata: empty means override nothing, so capture
       location and time were copied verbatim into every shared photo. Removal requires naming
       each dictionary with `kCFNull`, which `ShareSession.stripEXIF` now does for Exif, ExifAux,
-      GPS, IPTC, TIFF, and MakerApple, carrying orientation over explicitly. Covered by
+      GPS, IPTC, TIFF, MakerApple and (since Bug 251) PNG, carrying orientation over explicitly. Covered by
       `ShareSessionTests.load_stripsEXIFFromImages` and
       `load_preservesOrientationThroughTheStrip`, with `exifFixture_carriesMetadata` guarding the
       fixture. **Any photo shared through the extension before this date carries its original
@@ -592,7 +601,10 @@ sign-off block, not against project settings alone.
       returns nothing; the only `XCLocalSwiftPackageReference` is `relativePath = OccultaCore`;
       `OccultaCore/Package.swift` declares no `dependencies`; and no `Package.resolved` exists.
       The archive re-check below (zero bundles, CryptoKit the only crypto link) still applies —
-      a static Swift package with no resources adds neither.
+      a static Swift package with no resources adds neither. `Package.swift` declares no
+      `resources`, and `OccultaCore/README.md` and `Docs/` sit outside every folder the project
+      synchronizes into a target ([`Docs/Features/OccultaCore/SPEC.md`](../Features/OccultaCore/SPEC.md),
+      "Not in the bundle").
 - [x] All crypto uses Apple frameworks only (`CryptoKit`, `Security.framework`) — no vendored
       crypto code
       — **was FAIL for 1.10.2, fixed on `release/v1.10.3` (2026-08-14).** 1.10.2 shipped five
@@ -689,6 +701,16 @@ That split is why the gate has to be run by a human on real hardware before a re
       no longer needs a re-encryption path. What remains: "Erase all data" deletes the keys an
       interrupted v1.10.3 rotation could leave (Bug 139), and a bundle version stranded by an old
       rotation reads as unreadable, not as never seen (Bug 80).
+
+- [ ] **Message content kept out of captures** (from 2.1.0; `decisions.md`, 2026-12-22). On a phone with no real data, on
+      the release's iOS versions, iOS 18.6 included: take a screenshot of a received message, a compose thread with a
+      photo, the photo full screen, and a message's long-press menu open over another message; then record the screen
+      across all four. In Photos, no message text, photo or file name can be read in any of them, through the menu
+      included. Where Siri AI is available, ask it what is on the screen. Then type and send a message, once with
+      VoiceOver on: the field has to take the tap. No test can prove any of this; `CaptureShieldTests` only fails when an
+      iOS release stops giving a secure text field its layer, or when a message view leaves the shield.
+- [ ] **Third-party keyboards refused** (from 2.1.0). With one installed and allowed Full Access, the globe key in a
+      message field offers only the system's keyboards.
 
 ### Why this is a manual gate rather than automation
 
@@ -1008,3 +1030,15 @@ Three conditions of the gate are **not** met, knowingly:
 Also relevant to how much the green test number is worth: **260 of 738 tests are Enclave-gated**
 and skip on CI, and ~113 more still use the legacy `print("⚠︎ Skipping"); return` form, which
 reports as *passed*. See CLAUDE.md.
+
+**Post-sign-off, 2026-11-03 (`release/v2.1.0`): Bug 194, found and fixed after the 1.10.2 sign-off.** Between
+2.0.0 (prekey continuity) and this fix, a contact whose identity key changed, such as a new phone or a restore to
+new hardware, kept our record of their old phone's prekeys. Our sends went to them until the contact's new phone
+issued a batch, which it can't do while our messages don't open on it. Where the contact's new key has no ML-KEM key
+(their new phone is below iOS 26), those messages were in `.forwardSecretNoPQ` and could be opened on the old phone:
+in the case revoke exists for, a lost or seized phone that someone can unlock Occulta on. Where it does have one, the
+old phone could not open them, and the new phone couldn't either. Fixed in `release/v2.1.0`: `update(key:for:)` and
+`reset(identity:)` drop the contact's inbound prekeys, and a launch pass repairs contacts already in this state. No
+earlier release is patched. Full entry: Bug 194 in `Docs/Features/Secure Mode/bugs.md`; the two-phone test is
+`StaleInboundPrekeysConversationTests`, Enclave-gated, so it runs in the §8 gate and skips on CI. This is outside the
+signed-off item list and doesn't change the counts above.

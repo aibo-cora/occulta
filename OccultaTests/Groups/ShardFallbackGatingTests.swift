@@ -89,6 +89,7 @@ private func makeRecipient(
     contactManager: ContactManager,
     capability: OccultaBundle.Version,
     hasPrekey: Bool,
+    prekey: HeldPrekey? = nil,
     hasQuantumMaterial: Bool = false
 ) throws -> (profile: Contact.Profile, km: TestKeyManager)? {
     let recipientKM = TestKeyManager()
@@ -116,15 +117,32 @@ private func makeRecipient(
 
     if hasPrekey {
         // Fake EC point (not a real SE keypair) -- only its *presence* matters for
-        // the gating logic under test, matching GroupShardGatingTests' own approach.
-        let prekeyPublicKey = try TestKeyManager().retrieveIdentity()
+        // the gating logic under test, matching GroupShardGatingTests' own approach. A test that opens the
+        // bundle passes `prekey`, whose private half it holds.
+        let prekeyPublicKey = try prekey?.publicKey ?? TestKeyManager().retrieveIdentity()
         var record = PrekeyRecord.empty
-        record.inboundBatches = [.init(id: nil, keys: [.init(id: UUID().uuidString, publicKey: prekeyPublicKey)])]
+        record.inboundBatches = [.init(id: nil, keys: [.init(id: prekey?.id ?? UUID().uuidString, publicKey: prekeyPublicKey)])]
         profile.prekeyRecordEncrypted = try PrekeyRecordCodec().encode(record).encrypt()
     }
 
     try contactManager.insertProfile(profile)
     return (profile, recipientKM)
+}
+
+/// What `encoded`, a one-to-one bundle we sent, carries, opened as its recipient would with the one-time `prekey`.
+/// Read from the inside: the body is filled to a fixed size, so the bundle's length doesn't show a dropped field.
+@MainActor
+private func openForwardSecret(
+    _ encoded: Data, as recipientKM: TestKeyManager, prekey: HeldPrekey
+) throws -> OccultaBundle.SealedPayload {
+    let bundle = try OccultaBundle.decoded(from: encoded)
+    let crypto = Manager.Crypto(keyManager: recipientKM)
+    let (slot, _, mode) = try crypto.findAndOpenRecipientSlot(
+        in: bundle, blind: try #require(bundle.group).blind, senderContactID: "self",
+        senderPublicKey: try Manager.Ambient.keyManager.retrieveIdentity(), quantumMaterial: nil, prekeys: prekey
+    )
+    #expect(mode == .forwardSecret || mode == .forwardSecretNoPQ)
+    return try WireHandle.decode(payload: try crypto.openGroupCiphertext(bundle, using: SymmetricKey(data: slot.sessionKey)))
 }
 
 /// Registers a `Contact.Profile` for `senderKM`'s identity in `contactManager`'s
@@ -147,6 +165,27 @@ private func registerSender(_ senderKM: TestKeyManager, identifier: String, in c
 }
 
 private enum TestSetupError: Error { case seUnavailable }
+
+/// A one-time prekey whose private half the test holds, so it can open what was sealed to it.
+private final class HeldPrekey: PrekeyPrivateKeys {
+    let id = UUID().uuidString
+    let privateKey: SecKey
+    let publicKey: Data
+
+    init() throws {
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits as String: 256
+        ]
+        self.privateKey = try #require(SecKeyCreateRandomKey(attributes as CFDictionary, nil))
+        self.publicKey  = try #require(SecKeyCopyPublicKey(self.privateKey).flatMap { SecKeyCopyExternalRepresentation($0, nil) as Data? })
+    }
+
+    func privateKey(forPrekeyID prekeyID: String, contactID: String) -> PrekeyPrivateKey? {
+        prekeyID == self.id ? .keychain(self.privateKey) : nil
+    }
+    func consume(prekeyID: String, contactID: String) {}
+    func lastResortKey(forPrekeyID prekeyID: String, ephemeralPublicKey: Data) -> (keyID: String, key: PrekeyPrivateKey)? { nil }
+}
 
 // MARK: - 1. Sender side — ContactManager.encryptBundle
 
@@ -232,43 +271,26 @@ private enum TestSetupError: Error { case seUnavailable }
 
     @Test("prekey available: custodyManifest is NOT stripped (control — fix isn't over-broad)", .ambientTestKeyManager)
     func forwardSecretPathPreservesManifest() throws {
-        let cmWithPrekey    = try makeContactManager()
-        let cmWithoutPrekey = try makeContactManager()
-
-        let (_, _) = try #require(try makeRecipient(
-            identifier: "carol", contactManager: cmWithPrekey, capability: .groupCapable, hasPrekey: true
+        let cm     = try makeContactManager()
+        let prekey = try HeldPrekey()
+        let (_, recipientKM) = try #require(try makeRecipient(
+            identifier: "carol", contactManager: cm, capability: .groupCapable, hasPrekey: true, prekey: prekey
         ))
-        let (_, _) = try #require(try makeRecipient(
-            identifier: "carol", contactManager: cmWithoutPrekey, capability: .groupCapable, hasPrekey: false
-        ))
-
         let manifest = [UUID(), UUID(), UUID()]
 
-        // The FS path's wrapping key is derived from a one-time prekey whose private
-        // half is intentionally not real SE material here (see makeRecipient), so full
-        // decryption of the FS-wrapped payload isn't possible in this fixture -- proven
-        // structurally instead, the same approach GroupShardGatingTests already uses
-        // for FS-path assertions: a dropped (fallback) field measurably shrinks the
-        // encoded bundle relative to the same call with the field preserved (FS).
-        let encodedWithPrekey = try cmWithPrekey.encryptBundle(
-            basket: Basket(files: []), for: "carol",
-            shardOperations: nil, custodyManifest: manifest
-        )
-        let encodedWithoutPrekey = try cmWithoutPrekey.encryptBundle(
+        let encoded = try cm.encryptBundle(
             basket: Basket(files: []), for: "carol",
             shardOperations: nil, custodyManifest: manifest
         )
 
-        #expect(
-            encodedWithPrekey.count > encodedWithoutPrekey.count,
-            "manifest content preserved on the FS path must make the bundle larger than the same call falling back (fields dropped)"
-        )
+        let sealed = try openForwardSecret(encoded, as: recipientKM, prekey: prekey)
+        #expect(sealed.custodyManifest.map { Array($0.prefix(3)) } == manifest, "the manifest must travel on the FS path")
     }
 }
 
 /// Bug 162: a trustee's manifest lists every piece it holds for the owner, one per owner depth
-/// with a backup, and the ciphertext length is in the clear. Measured on the encoded bundle,
-/// as `forwardSecretPathPreservesManifest` does: this fixture can't open the forward-secret slot.
+/// with a backup. The bundle's own length no longer shows it, since the body is filled to a fixed size
+/// (`BundlePadding`), so this measures the payload inside, without that filler.
 @Suite("encryptBundle — custody manifest padding (Bug 162)")
 @MainActor struct EncryptBundleManifestPaddingTests {
 
@@ -276,22 +298,24 @@ private enum TestSetupError: Error { case seUnavailable }
     private let encodedIDSize = 39
 
     private func encodedSize(manifestCount: Int) throws -> Int {
-        let cm = try makeContactManager()
-        _ = try #require(try makeRecipient(
-            identifier: "dave", contactManager: cm, capability: .groupCapable, hasPrekey: true
+        let cm     = try makeContactManager()
+        let prekey = try HeldPrekey()
+        let (_, recipientKM) = try #require(try makeRecipient(
+            identifier: "dave", contactManager: cm, capability: .groupCapable, hasPrekey: true, prekey: prekey
         ))
-        return try cm.encryptBundle(
+        let encoded = try cm.encryptBundle(
             basket: Basket(files: []), for: "dave",
             shardOperations: nil, custodyManifest: (0..<manifestCount).map { _ in UUID() }
-        ).count
+        )
+        return try WireHandle.encode(payload: try openForwardSecret(encoded, as: recipientKM, prekey: prekey)).count
     }
 
-    @Test("A trustee holding nothing, one piece or three for the owner sends bundles of the same size", .ambientTestKeyManager)
+    @Test("A trustee holding nothing, one piece or three for the owner sends payloads of the same size", .ambientTestKeyManager)
     func sizeIndependentOfPieceCount() throws {
         let none  = try self.encodedSize(manifestCount: 0)
         let one   = try self.encodedSize(manifestCount: 1)
         let three = try self.encodedSize(manifestCount: 3)
-        // Within less than one ID: the signatures' DER encoding varies by a byte or two.
+        // Within less than one ID.
         #expect(abs(one - none) < self.encodedIDSize)
         #expect(abs(three - none) < self.encodedIDSize)
     }
@@ -467,7 +491,7 @@ private func storePendingBatch(count: Int, on profile: Contact.Profile) throws -
         isPending: true, keys: keys
     )]
     profile.prekeyRecordEncrypted = try PrekeyRecordCodec().encode(record).encrypt()
-    return try #require(PrekeyBookkeeper().pendingBatch(in: record) { _ in nil })
+    return try #require(PrekeyBookkeeper().pendingBatch(in: record, publicKeyOfBlob: { _ in nil }, publicKeyOfKEM: { _ in nil }))
 }
 
 /// A 1.9.0+ contact whose key material is `publicKey`, with the synthetic ML-KEM material,

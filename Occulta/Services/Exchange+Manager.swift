@@ -160,10 +160,18 @@ class ExchangeManager: NSObject {
     #endif
     /// Makes our first prekeys. The Enclave in production; a test injects a record that needs none.
     #if DEBUG
-    var prekeyMaker: () throws -> PrekeyRecord = { try PairingOffer.makeOwnPrekeys() }
+    var prekeyMaker: (_ withHalves: Bool) throws -> PrekeyRecord = { try PairingOffer.makeOwnPrekeys(withHalves: $0) }
     #else
-    let prekeyMaker: () throws -> PrekeyRecord = { try PairingOffer.makeOwnPrekeys() }
+    let prekeyMaker: (_ withHalves: Bool) throws -> PrekeyRecord = { try PairingOffer.makeOwnPrekeys(withHalves: $0) }
     #endif
+    /// Whether this phone advertises ML-KEM prekeys in its discovery message: it has ML-KEM, which is what the exchange
+    /// itself needs (`PQ_FORWARD_SECRECY.md` §4.1).
+    private var advertisesKEMPrekeys: Bool { self.encapsulationKeyData != nil }
+    /// Whether the peer's discovery message advertised them. False until it arrives.
+    private(set) var peerAdvertisedKEMPrekeys = false
+    /// Our first batch carries ML-KEM halves only when both phones advertised them, so a pairing gets halves only where
+    /// it will hold the exchange's ML-KEM secrets that §3.1 needs, and the two digests agree on what a batch is.
+    private var bothAdvertisedKEMPrekeys: Bool { self.advertisesKEMPrekeys && self.peerAdvertisedKEMPrekeys }
     /// What the peer's `pairing` field came to once validated, and the pair-key ECDH with it. Nil from a phone that can't
     /// hold a routing key, or whose field we can't use.
     private var peerPairing: (batch: PairingOffer.Batch, keys: PairingOffer.PeerPairKeys, ecdh: Data)?
@@ -407,6 +415,7 @@ class ExchangeManager: NSObject {
         self.peerNonce = nil
         self.peerCommitment = nil
         self.peerDiscoveryAccepted = false
+        self.peerAdvertisedKEMPrekeys = false
         self.transcriptMessages = []
         self.committedExchange = nil
         self.peerIdentity = nil
@@ -635,7 +644,7 @@ class ExchangeManager: NSObject {
     func makeOwnPairing() {
         guard self.ownPrekeys == nil else { return }
         guard
-            let prekeys = try? self.prekeyMaker(), let keys = try? PairingOffer.makeOwnPairKeys(using: self.pairKeyProvider),
+            let prekeys = try? self.prekeyMaker(self.bothAdvertisedKEMPrekeys), let keys = try? PairingOffer.makeOwnPairKeys(using: self.pairKeyProvider),
             let field = PairingOffer.field(prekeys: prekeys, keys: keys)
         else {
             self.ownPrekeys = nil
@@ -656,7 +665,10 @@ class ExchangeManager: NSObject {
         guard let field, let ours = self.ownPairKeys else { return nil }
         let ourIdentity = self.ourSentIdentity ?? (try? self.identityProvider())
         guard
-            let accepted = PairingOffer.accepted(field, ours: ours, ourIdentity: ourIdentity, peerIdentity: peerIdentity),
+            let accepted = PairingOffer.accepted(
+                field, ours: ours, ourIdentity: ourIdentity, peerIdentity: peerIdentity,
+                bothAdvertisedKEMPrekeys: self.bothAdvertisedKEMPrekeys
+            ),
             let ecdh = try? PairingOffer.pairwiseECDH(ours: ours, peerAgreementKey: accepted.keys.agreementKey, using: self.pairKeyProvider)
         else { return nil }
         return (accepted.batch, accepted.keys, ecdh)
@@ -753,10 +765,6 @@ class ExchangeManager: NSObject {
         self.connectedPeerID = peerID
         self.isInitiator = session.myPeerID.displayName < peerID.displayName
 
-        // Our first prekeys, once, for the peer we're pinned to. Made here and not at `start()` so an exchange that
-        // never finds anyone makes none. A failure sends no batch.
-        self.makeOwnPairing()
-
         #if DEBUG
         debugPrint("[KE] MC connected: \(peerID.displayName) — role: \(self.isInitiator ? "initiator" : "responder")")
         #endif
@@ -775,7 +783,8 @@ class ExchangeManager: NSObject {
                 id: UUID().uuidString,
                 token: archivedToken,
                 version: .v1,
-                nonceCommitment: self.ourNonce.flatMap { ExchangeCommitment.commitment(to: $0) }
+                nonceCommitment: self.ourNonce.flatMap { ExchangeCommitment.commitment(to: $0) },
+                kemPrekeys: self.advertisesKEMPrekeys ? true : nil
             )
             try self.transmit(exchange, to: peerID, recording: .discovery)
             #if DEBUG
@@ -812,6 +821,7 @@ class ExchangeManager: NSObject {
             return false
         }
         self.peerCommitment = commitment
+        self.peerAdvertisedKEMPrekeys = decoded.kemPrekeys == true
         self.record(.discovery, by: self.peerRole, data)
         return true
     }
@@ -944,7 +954,16 @@ class ExchangeManager: NSObject {
                     #if DEBUG
                     debugPrint("[KE] PQ path — encapsulating peer's ML-KEM key")
                     #endif
-                    guard let result = provider.encapsulate(peerPublicKeyData: peerEncapKey) else { return }
+                    // A key that can't be encapsulated to ends the exchange: left alone, it would wait out the step deadline and
+                    // read as poor ranging, and a retry with the same phone fails the same way (OC-2).
+                    guard let result = provider.encapsulate(peerPublicKeyData: peerEncapKey) else {
+                        #if DEBUG
+                        debugPrint("[KE] Encapsulation failed — exchange failed")
+                        #endif
+                        self.phase = .failed
+                        self.teardownSessions()
+                        return
+                    }
                     let ours = QuantumPayload(secret: result.sharedSecret, ciphertext: result.ciphertext)
 
                     if self.isInitiator {
@@ -1016,10 +1035,13 @@ class ExchangeManager: NSObject {
                 debugPrint("[KE] Peer's ciphertext received from \(peerID.displayName)")
                 #endif
 
+                // A ciphertext that can't be decapsulated ends the exchange, as a key that can't be encapsulated to does (OC-2).
                 guard let secret = provider.decapsulate(ciphertext: ciphertext, privateKeyHandle: handle) else {
                     #if DEBUG
-                    debugPrint("[KE] Decapsulation failed")
+                    debugPrint("[KE] Decapsulation failed — exchange failed")
                     #endif
+                    self.phase = .failed
+                    self.teardownSessions()
                     return
                 }
 
@@ -1093,6 +1115,10 @@ class ExchangeManager: NSObject {
     /// begin. Not `private`, so tests can start an exchange without NearbyInteraction.
     func startProtocol(with peer: MCPeerID) {
         guard self.exchangeStatus == nil, self.peerCommitment != nil, peer == self.connectedPeerID else { return }
+        // Our first prekeys, once, for the peer we're pinned to. Made here and not at `start()` so an exchange that never
+        // finds anyone makes none, and not at connection, so that the peer's discovery message has arrived: our batch carries
+        // ML-KEM halves only if both phones advertised them there. A failure sends no batch.
+        self.makeOwnPairing()
         self.protocolInProgress = true
         self.armStepDeadline()
         let delay = self.stepDelay

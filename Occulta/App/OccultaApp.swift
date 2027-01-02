@@ -10,7 +10,6 @@ import SwiftData
 import CoreData
 import Combine
 import ImageIO
-import SQLite3
 import UniformTypeIdentifiers
 import OccultaFormats
 
@@ -82,7 +81,7 @@ struct OccultaApp: App {
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
-        // The file-level calls below (attributes, pragma, checkpoint) open the path they are given and never create it, so
+        // The file-level calls below (attributes, scrub) open the path they are given and never create it, so
         // a test host points them at a file that doesn't exist rather than at the real store.
         #if DEBUG
         let url = hostsTests
@@ -100,8 +99,7 @@ struct OccultaApp: App {
         RootView.excludeStoreFromBackup(url: url)
 
         self.storeURL = url
-        Self.applySecureDeletePragma(at: url)
-        Self.walCheckpoint(at: url)
+        StoreScrub.run(at: url)
 
         // The key reseal and the migration passes (Bug 171, Stage 2), before anything reads the store or derives a key:
         // `Manager.Security.init` reads `persistedDepth` and `pinEnabledPerDepth`, and has to read them under the key
@@ -149,6 +147,9 @@ struct OccultaApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(storeURL: self.storeURL, launchScreen: self.launchScreen)
+                // Writing Tools hands the text to Apple's models, on or off the device. Covers every field and sheet
+                // below (`PrivateTextInputTests`).
+                .writingToolsBehavior(.disabled)
         }
         .modelContainer(self.sharedModelContainer)
         .environment(self.contactManager)
@@ -157,39 +158,6 @@ struct OccultaApp: App {
         .environment(self.shardCustodyManager)
         .environment(self.security)
         .environment(self.appManager)
-    }
-
-    /// Applies `PRAGMA secure_delete = ON` to the persistent SQLite store.
-    ///
-    /// Without this pragma, SQLite leaves old content — in this app, old AES-GCM
-    /// ciphertext blobs — in its free-list pages when rows are deleted or updated.
-    /// That residue persists through WAL checkpoints and is visible in raw disk images.
-    /// With `secure_delete = ON`, freed pages are zeroed before release, eliminating
-    /// the residue entirely.
-    ///
-    /// SwiftData does not expose `NSSQLitePragmasOption` through its public API, so we
-    /// open a short-lived helper connection via the SQLite3 C API and set the pragma
-    /// there. In SQLite 3.12+ (shipped with iOS 12+), `secure_delete` is stored in the
-    /// database header and persists across all future connections to the same file —
-    /// including SwiftData's own connection. Setting it here, immediately after the store
-    /// is created, ensures it takes effect before the first user-triggered write.
-    ///
-    /// Called once in `init()` after `ModelContainer` creates the store file. Also
-    /// applied during Step 4's key-rotation sequence, where it is set explicitly on
-    /// the direct SQLite connection used for re-encryption — that path does not rely on
-    /// header persistence.
-    private static func applySecureDeletePragma(at url: URL) {
-        var db: OpaquePointer?
-        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { return }
-        defer { sqlite3_close(db) }
-        sqlite3_exec(db, "PRAGMA secure_delete = ON", nil, nil, nil)
-    }
-
-    static func walCheckpoint(at url: URL) {
-        var db: OpaquePointer?
-        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { return }
-        defer { sqlite3_close(db) }
-        sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
     }
 }
 
@@ -333,8 +301,7 @@ struct RootView: View {
                 self.sweepPrekeysIfUnlocked()
                 self.identityChallenge.sweepExpired()
 
-                // Flushes the purge's and the sweep's delete records out of the WAL (`secure_delete` zeroes
-                // them on the way), and runs on **every** unlock at every depth even though
+                // Zeroes what the purge and the sweep freed and flushes their records out of the WAL, and runs on **every** unlock at every depth even though
                 // only a depth-0 unlock can purge groups — a checkpoint that followed
                 // the deletion would otherwise announce it.
                 self.security.checkpointStore()
@@ -865,7 +832,8 @@ struct RootView: View {
             self.errorMessage = "This message contains no data."
             self.showError = true
         } catch ContactManager.Errors.noPublicKeyToEncryptWith {
-            self.errorMessage = "Could not find this file's owner's public key. It is either corrupted and you need to update the app and try again or the message was not addressed to you."
+            // One text with the Trust Check file remedy, so the cover explanation can't drift (FileNotOpenedCopy).
+            self.errorMessage = FileNotOpenedCopy.alert
             self.showError = true
         } catch OccultaBundle.BundleError.unsupportedVersion,
                 OccultaBundle.BundleError.unsupportedMode {
@@ -983,6 +951,7 @@ struct RootView: View {
         // The launch pass again, which does nothing once it has succeeded. A launch while the local DB key was
         // unavailable, such as in the background before the first unlock, leaves rows it has yet to convert.
         try? DatabaseMigration.migratePrekeyRecords(modelContext: self.contactManager.modelContext)
+        try? DatabaseMigration.migratePrekeyRecordCapacity(modelContext: self.contactManager.modelContext)
         try? DatabaseMigration.migrateCardFields(modelContext: self.contactManager.modelContext)
         try? DatabaseMigration.migrateChallengeFields(modelContext: self.contactManager.modelContext)
         try? DatabaseMigration.migratePairingFields(modelContext: self.contactManager.modelContext)
@@ -1271,6 +1240,9 @@ struct RootView: View {
             }
 
             self.shareResult = ShareResult(url: occURL)
+        } catch ContactManager.Errors.groupMembersWithoutKeys {
+            self.errorMessage = "A member of this group has a revoked key. Open the group in Occulta to send without them."
+            self.showError = true
         } catch {
             self.errorMessage = "Failed to encrypt shared content. \(error.localizedDescription)"
             self.showError = true

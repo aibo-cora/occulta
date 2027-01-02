@@ -63,6 +63,8 @@ nonisolated enum IntroCardCopy {
 
     static let createCardButton = "Create card"
 
+    static let importCardButton = "Import card"
+
     // MARK: - Issuer: create (W-01)
 
     static func createTitle(name: String) -> String {

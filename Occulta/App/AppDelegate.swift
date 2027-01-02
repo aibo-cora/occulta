@@ -24,4 +24,13 @@ class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject {
         config.delegateClass = AppScreen.self
         return config
     }
+
+    /// Refuses third-party keyboards everywhere in the app. One given Full Access can send what is typed off the
+    /// device, and the app cannot tell which has it.
+    func application(
+        _ application: UIApplication,
+        shouldAllowExtensionPointIdentifier extensionPointIdentifier: UIApplication.ExtensionPointIdentifier
+    ) -> Bool {
+        extensionPointIdentifier != .keyboard
+    }
 }

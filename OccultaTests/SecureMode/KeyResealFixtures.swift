@@ -654,7 +654,9 @@ final class LegacyStore {
 
     /// A soft-deleted contact still carries the two fixed-size records, so the passes that fill nil ones leave it be.
     private func sealedRecordsOfADeletedContact(_ deleted: Contact.Profile) {
-        self.data(deleted, "Profile.prekeyRecordEncrypted", \.prekeyRecordEncrypted, plaintext: Data(count: 64), name: "Profile.prekeyRecordEncrypted (soft-deleted)")
+        // What `deleteContact` writes: the empty record at the codec's capacity, so the launch pass that brings every
+        // prekey record to one size finds this row already there and leaves it be.
+        self.data(deleted, "Profile.prekeyRecordEncrypted", \.prekeyRecordEncrypted, plaintext: try! PrekeyRecordCodec().encode(.empty), name: "Profile.prekeyRecordEncrypted (soft-deleted)")
         self.data(deleted, "Profile.introductionCardEncrypted", \.introductionCardEncrypted, plaintext: Data(count: 64), name: "Profile.introductionCardEncrypted (soft-deleted)")
         self.data(deleted, "Profile.challengeStateEncrypted", \.challengeStateEncrypted, plaintext: Data(count: 64), name: "Profile.challengeStateEncrypted (soft-deleted)")
     }

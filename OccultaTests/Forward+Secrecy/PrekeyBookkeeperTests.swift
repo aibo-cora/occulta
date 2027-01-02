@@ -24,7 +24,7 @@ private func fakePublicKey(ofBlob blob: Data) -> Data? {
 
 private extension PrekeyBookkeeper {
     func pendingBatch(in record: PrekeyRecord) -> OutboundBatch? {
-        self.pendingBatch(in: record, publicKeyOfBlob: fakePublicKey(ofBlob:))
+        self.pendingBatch(in: record, publicKeyOfBlob: fakePublicKey(ofBlob:), publicKeyOfKEM: { _ in nil })
     }
 }
 
@@ -46,12 +46,12 @@ struct PrekeyBookkeeperSendingTests {
         #expect(try self.bookkeeper.accept(id: randomBytes(16), generatedAt: Date(), prekeys: keys, lastResort: nil, onReopenableSlot: false, into: &record))
 
         for expected in keys {
-            let prekey = try #require(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact"))
+            let prekey = try #require(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true))
             #expect(prekey.id == expected.id)
             #expect(prekey.publicKey == expected.publicKey)
             #expect(prekey.contactID == "contact")
         }
-        #expect(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact") == nil)
+        #expect(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true) == nil)
         #expect(record.inboundBatches.isEmpty)
     }
 
@@ -80,7 +80,7 @@ struct PrekeyBookkeeperSendingTests {
         let keys = generated(3)
         self.bookkeeper.install(keys, into: &record, now: Date())
 
-        let batch = try #require(self.bookkeeper.pendingBatch(in: record) { $0 == keys[1] ? nil : $0.prefix(65) })
+        let batch = try #require(self.bookkeeper.pendingBatch(in: record, publicKeyOfBlob: { $0 == keys[1] ? nil : $0.prefix(65) }, publicKeyOfKEM: { _ in nil }))
         #expect(batch.prekeys.map(\.publicKey) == [keys[0].prefix(65), keys[2].prefix(65)])
     }
 
@@ -472,7 +472,7 @@ struct PrekeyBookkeeperLastResortTests {
                                        lastResort: first, onReopenableSlot: false, into: &record)
         #expect(record.inboundLastResort?.id == first.id)
 
-        _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact")
+        _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true)
         #expect(record.inboundBatches.isEmpty)
         #expect(record.inboundLastResort?.id == first.id, "running out of one-time keys keeps it")
 
@@ -607,7 +607,7 @@ struct PrekeyBookkeeperLastResortUseTests {
         let lastResort = OccultaBundle.WirePrekey(id: UUID().uuidString, publicKey: randomPoint())
         _ = try self.bookkeeper.accept(id: randomBytes(16), generatedAt: Date(), prekeys: [], lastResort: lastResort, onReopenableSlot: false, into: &record)
 
-        let prekey = try #require(self.bookkeeper.lastResortPrekey(in: record, contactID: "contact"))
+        let prekey = try #require(self.bookkeeper.lastResortPrekey(in: record, contactID: "contact", canSealKEM: true))
         #expect(prekey.id == lastResort.id && prekey.publicKey == lastResort.publicKey && prekey.contactID == "contact")
     }
 }
@@ -623,12 +623,12 @@ struct PrekeyBookkeeperAppendTests {
         var record = PrekeyRecord.empty
         let first = wire(15), second = wire(15)
         _ = try self.bookkeeper.accept(id: randomBytes(16), generatedAt: Date(), prekeys: first, lastResort: nil, onReopenableSlot: false, into: &record)
-        for _ in 0..<10 { _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact") }
+        for _ in 0..<10 { _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true) }
         _ = try self.bookkeeper.accept(id: randomBytes(16), generatedAt: Date(), prekeys: second, lastResort: nil, onReopenableSlot: false, into: &record)
 
-        let used = (0..<20).compactMap { _ in self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact")?.id }
+        let used = (0..<20).compactMap { _ in self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true)?.id }
         #expect(used == Array(first.suffix(5).map(\.id)) + Array(second.map(\.id)))
-        #expect(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact") == nil)
+        #expect(self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true) == nil)
     }
 
     @Test("A third batch drops the oldest")
@@ -789,7 +789,7 @@ struct PrekeyBookkeeperReplayTests {
         #expect(try self.bookkeeper.accept(id: oldID, generatedAt: self.start, prekeys: oldKeys, lastResort: oldLastResort,
                                            onReopenableSlot: true, into: &record))
         for minute in 1...PrekeyBookkeeper.maxAcceptedBatchIDs {
-            _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact")
+            _ = self.bookkeeper.takeInboundPrekey(from: &record, contactID: "contact", canSealKEM: true)
             _ = try self.bookkeeper.accept(id: randomBytes(16), generatedAt: self.start + TimeInterval(minute * 60),
                                            prekeys: wire(15), lastResort: self.lastResortKey(),
                                            onReopenableSlot: false, into: &record)

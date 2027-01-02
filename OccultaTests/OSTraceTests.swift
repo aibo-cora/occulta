@@ -77,6 +77,11 @@ struct OSTraceScanner {
     /// The one file allowed to touch `UIPasteboard` directly.
     static let pasteboardHelperPath = "Occulta/Extensions/UIPasteboard.swift"
 
+    /// The one file allowed to name `UITextField`, and no other UIKit text input: it makes a secure field only to
+    /// take the view that draws its text, which iOS leaves out of captures. The field is never on screen or a
+    /// responder, so nothing is typed into it (`CaptureShieldTests`).
+    static let captureShieldPath = "Occulta/Features/Passphrase/CaptureShield.swift"
+
     private static let textInputs = ["TextField", "SecureField", "TextEditor"]
     private static let uncheckableTextInputs = [
         "UITextField", "UITextView", "UISearchBar", "UISearchTextField", "UISearchController",
@@ -121,7 +126,8 @@ struct OSTraceScanner {
                 if !disabled { found.append(self.violation(.keyboardLearning, at: start)) }
             }
         }
-        for input in Self.uncheckableTextInputs {
+        for input in Self.uncheckableTextInputs
+        where !(input == "UITextField" && self.path.hasSuffix(Self.captureShieldPath)) {
             found += self.occurrences(of: input).map { self.violation(.keyboardLearning, at: $0) }
         }
         // A search field takes the modifier only from after `.searchable` in the chain; one placed
@@ -383,7 +389,7 @@ struct OSTraceScanner {
     /// Blanks comments in both outputs, and string literals (interpolations included) in `code`.
     /// Handles nested block comments, `"""` strings and `\(…)` with strings inside. The app has no
     /// raw strings (`#"…"#`); one would be lexed as an ordinary string, which is close enough here.
-    private static func lex(_ source: [UInt8]) -> (code: [UInt8], text: [UInt8]) {
+    static func lex(_ source: [UInt8]) -> (code: [UInt8], text: [UInt8]) {
         let quote = UInt8(ascii: "\""), slash = UInt8(ascii: "/"), star = UInt8(ascii: "*")
         let backslash = UInt8(ascii: "\\"), open = UInt8(ascii: "("), close = UInt8(ascii: ")")
         var code = source
@@ -582,6 +588,10 @@ struct OSTraceScannerTests {
         Case(#"TextField("Name", text: $name).autocorrectionDisabled(false)"#, .keyboardLearning),
         Case("VStack {\n    TextField(\"Name\", text: $name)\n}\n.autocorrectionDisabled()", .keyboardLearning),
         Case(#"let field = UITextField()"#, .keyboardLearning),
+        Case(#"let field = UITextField()"#, nil, path: "Occulta/Features/Passphrase/CaptureShield.swift"),
+        Case(#"TextField("Name", text: $name)"#, .keyboardLearning, path: "Occulta/Features/Passphrase/CaptureShield.swift"),
+        Case(#"let v = UITextView()"#, .keyboardLearning, path: "Occulta/Features/Passphrase/CaptureShield.swift"),
+        Case(#"let bar = UISearchBar()"#, .keyboardLearning, path: "Occulta/Features/Passphrase/CaptureShield.swift"),
         Case(#"List { }.searchable(text: $query)"#, .keyboardLearning),
         Case(#"List { }.autocorrectionDisabled().searchable(text: $query)"#, .keyboardLearning),
         Case("List { }\n    .searchable(text: $query, prompt: \"Search\")\n    .autocorrectionDisabled()", nil),

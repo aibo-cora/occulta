@@ -56,8 +56,8 @@ extension Manager {
             for step in rowSteps {
                 do { try step() } catch { failure = failure ?? error }
             }
-            // Flush the pre-deletion frames out of the WAL. `secure_delete` only zeroes the
-            // page being freed, and nothing else checkpoints before the next launch or unlock.
+            // Zero the pages the deletions freed and flush the frames from before them out of the WAL: nothing else
+            // does before the next launch or unlock.
             self.contacts.security.checkpointStore()
             if let stagingContainer {
                 ShareSession.removeAll(in: stagingContainer)

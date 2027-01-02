@@ -42,7 +42,10 @@ however the stages are cut.
    opt-in period is acceptable only if every lock user is offered it. Keep it short, because whoever
    opts in early marks themselves as security-conscious.
    *Decided 2026-10-19 ([PASSPHRASE_ROLLOUT.md](PASSPHRASE_ROLLOUT.md) §3.2, decision 10):* no opt-in period.
-   Setup is required at the first unlock after the update.
+   Setup is required at the first unlock after the update. *Reversed 2026-11-28 by the owner: the phrase is opt-in,
+   offered to every PIN install alike, with no end date. Nothing moves until an install acts, so until then every
+   install keeps today's files and Settings, with or without layers; the lock screen, and the files once it has, show
+   who opted in, a stated limit (PASSPHRASE_ROLLOUT.md, summary and §3.2; decided 2026-11-28).*
 4. **Keep the old keys until the user proves they remember.** Keep the old device keys until every
    phrase has been entered correctly a few times over about a week. Then delete the old keys for all
    depths at once. Until the deletion nothing is safer, but a forgotten phrase can't cause data loss.
@@ -50,6 +53,9 @@ however the stages are cut.
    *Decided 2026-10-19 by the owner ([PASSPHRASE_ROLLOUT.md](PASSPHRASE_ROLLOUT.md) §1.2):* the reseal writes
    a new store file. The way back is the old store, with its keys and the PIN, as it was at setup. A phrase
    forgotten during the week loses that week's changes. Graduation deletes the old store and its keys together.
+   *Superseded 2026-10-29 by the owner ([PASSPHRASE_ROLLOUT.md](PASSPHRASE_ROLLOUT.md) §1.2): there is no
+   probation week.* The old store and its keys are deleted once the reseal is verified. A phrase forgotten after
+   setup loses that space's data. The setup ladder is the only check.
 
 ## Release mechanics
 

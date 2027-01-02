@@ -7,6 +7,7 @@
 
 import Foundation
 import CryptoKit
+import OccultaFormats
 
 extension Manager {
     /// Manages the full lifecycle of our own prekeys — the private side.
@@ -41,6 +42,47 @@ extension Manager {
             return try (0..<count).map { _ in
                 try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access).dataRepresentation
             }
+        }
+
+        /// `count` prekeys as record entries: Enclave blobs, each with its own ID, and with `withHalves` each also with its
+        /// ML-KEM half (`PQ_FORWARD_SECRECY.md` §3.5), wrapped by the key's own P-256 half under that ID. All the keys have
+        /// a half or none: an OS with no ML-KEM, or a half that still can't be made after `halfAttempts` tries, gives keys
+        /// without any, which every build can use, rather than failing the receive the batch follows. The one place a batch
+        /// is made, so the first batch of an exchange, a refill and a card introduction take the same path, and the work
+        /// is the same at every depth.
+        ///
+        /// A failed half is tried again before the batch gives them up, because the likely cause is the Enclave's load for
+        /// that moment. Nothing records the fallback: a log or a flag on the contact would be a trace of it, and the next
+        /// batch tries again.
+        func generateOwnKeys(count: Int, withHalves: Bool) throws -> [PrekeyRecord.OwnKey] {
+            let plain = try self.generateEnclaveKeys(count: count).map {
+                PrekeyRecord.OwnKey(id: PrekeyBookkeeper.newOwnKeyID(), blob: $0, publicKey: nil)
+            }
+            guard withHalves, #available(iOS 26, *) else { return plain }
+            return Self.attachingHalves(to: plain, attempts: Self.halfAttempts) { blob, prekeyID in
+                try Self.makeKEMHalf(forBlob: blob, prekeyID: prekeyID).sealedSeed
+            } ?? plain
+        }
+
+        /// Tries for each key's half up to `halfAttempts` times.
+        static let halfAttempts = 3
+
+        /// `keys` with a wrapped seed on each, or `nil` if any key's half can't be made in `attempts` tries: a batch is
+        /// all halves or none, so one that can't is not kept. `makeSealedSeed` takes a key's blob and its ID.
+        static func attachingHalves(
+            to keys: [PrekeyRecord.OwnKey], attempts: Int, makeSealedSeed: (Data, Data) throws -> Data
+        ) -> [PrekeyRecord.OwnKey]? {
+            var halved = keys
+            for index in halved.indices {
+                guard let blob = halved[index].blob else { return nil }
+                var sealedSeed: Data?
+                for _ in 0..<attempts where sealedSeed == nil {
+                    sealedSeed = try? makeSealedSeed(blob, halved[index].id)
+                }
+                guard let sealedSeed else { return nil }
+                halved[index].kemSealedSeed = sealedSeed
+            }
+            return halved
         }
 
         /// The X9.63 public key of a prekey held as an Enclave blob, or `nil` if the blob can't be loaded.
@@ -311,12 +353,27 @@ extension Manager {
 
 // MARK: - Finding and destroying a prekey's private half
 
+/// A P-256 key agreement, which an Enclave key and a software key both are: what the receive path needs of a prekey's
+/// P-256 half held as a CryptoKit key. The software one is how tests run without an Enclave.
+nonisolated protocol PrekeyAgreement: DiffieHellmanKeyAgreement where PublicKey == P256.KeyAgreement.PublicKey {}
+
+extension SecureEnclave.P256.KeyAgreement.PrivateKey: PrekeyAgreement {}
+extension P256.KeyAgreement.PrivateKey: PrekeyAgreement {}
+
+/// A prekey's ML-KEM half as the record holds it: the wrapped seed, and the ID it was wrapped under (the 16 raw bytes
+/// of the key's own record ID; a last-resort key's is its own, not the derived one a bundle names).
+struct PrekeyKEMSeed: Equatable {
+    let sealedSeed: Data
+    let prekeyID: Data
+}
+
 /// One of our prekeys' private halves, as the receive path uses it.
 enum PrekeyPrivateKey {
     /// A keychain item: every prekey from before stage 1.
     case keychain(SecKey)
-    /// An Enclave key rebuilt from its blob in the contact's record (prekey continuity D9).
-    case enclave(SecureEnclave.P256.KeyAgreement.PrivateKey)
+    /// A CryptoKit key: an Enclave key rebuilt from its blob in the contact's record (prekey continuity D9), or a software
+    /// key in a test. `kem` is the key's ML-KEM half when the record holds one (`PQ_FORWARD_SECRECY.md` §3.5).
+    case enclave(any PrekeyAgreement, kem: PrekeyKEMSeed? = nil)
 }
 
 /// Where the receive path finds the private half of the prekey a bundle names, and destroys it once the bundle
@@ -354,5 +411,125 @@ extension Manager.PrekeySecretsManager {
         /// `SecKeyCreateRandomKey` returned nil during batch generation.
         /// The SE may be temporarily unavailable or under resource pressure.
         case seKeyCreationFailed
+        /// The system's random source failed while making an ML-KEM seed.
+        case randomFailed
+    }
+}
+
+// MARK: - ML-KEM halves (`PQ_FORWARD_SECRECY.md` §3.5)
+
+/// A prekey's ML-KEM half: a software `MLKEM1024` key whose 64-byte seed is wrapped by the prekey's P-256 half.
+///
+/// Only the wrapped seed is kept (`PrekeyRecord.OwnKey.kemSealedSeed`). The public key isn't stored, as the P-256 one
+/// isn't: it is derived by unwrapping. `generateOwnKeys` makes them, for the first batch of an exchange, a refill and a card
+/// introduction alike.
+///
+/// Generic over the P-256 half, which is an Enclave key in the app and a software key in tests. The ECDH is the only
+/// operation they differ in, and both give the same 32-byte output for the same key, so every other part is shared.
+/// Nothing here takes the Secure Mode depth: generation and unwrapping are the same work at every depth.
+extension Manager.PrekeySecretsManager {
+
+    /// What generating one half gives.
+    @available(iOS 26, *)
+    struct KEMHalf {
+        /// `R ‖ AES-GCM(wrap, seed)`, 157 bytes, for the record.
+        let sealedSeed: Data
+        /// The ML-KEM-1024 encapsulation key, 1,568 bytes, for the batch on the wire.
+        let publicKey: Data
+    }
+
+    /// Makes the ML-KEM half for one prekey: a fresh seed, the key it gives, and the seed wrapped.
+    ///
+    /// - Parameters:
+    ///   - prekey: The prekey's P-256 half. One ECDH against a throwaway point `R` wraps the seed; `R`'s private scalar is
+    ///     dropped at once.
+    ///   - prekeyID: The prekey's ID as the record holds it: 16 raw UUID bytes. A last-resort key uses its own record ID.
+    /// - Throws: `SeedWrap.Failure` if `R` is refused, or the CryptoKit error from the ECDH or the key.
+    @available(iOS 26, *)
+    nonisolated static func makeKEMHalf<Key: DiffieHellmanKeyAgreement>(
+        for prekey: Key, prekeyID: Data
+    ) throws -> KEMHalf where Key.PublicKey == P256.KeyAgreement.PublicKey {
+        var seed = try Self.randomSeed()
+        defer { seed.resetBytes(in: seed.startIndex..<seed.endIndex) }
+
+        let publicKey = try MLKEM1024.PrivateKey(seedRepresentation: seed, publicKey: nil).publicKey.rawRepresentation
+
+        let throwaway = P256.KeyAgreement.PrivateKey()
+        var ecdh = try Self.ecdhOutput(prekey, with: throwaway.publicKey)
+        defer { ecdh.resetBytes(in: ecdh.startIndex..<ecdh.endIndex) }
+
+        let sealed = try PQForwardSecrecy.SeedWrap.seal(
+            seed: seed, ecdhOutput: ecdh, ephemeralPoint: throwaway.publicKey.x963Representation,
+            prekeyPublicKey: prekey.publicKey.x963Representation, prekeyID: prekeyID
+        )
+        return KEMHalf(sealedSeed: sealed, publicKey: publicKey)
+    }
+
+    /// The ML-KEM private key a sealed seed gives, one Enclave ECDH against its `R` later. The caller uses it and drops it:
+    /// CryptoKit owns the key's storage, so it can't be cleared from here; the seed and the ECDH output, which this
+    /// function owns, are cleared before it returns.
+    ///
+    /// - Throws: `SeedWrap.Failure.authenticationFailed` for another prekey's half, another `prekeyID`, another `R` or any
+    ///   changed byte; `.malformed` for a wrong size; `.generatorRefused` for an `R` that is G or -G.
+    @available(iOS 26, *)
+    nonisolated static func kemPrivateKey<Key: DiffieHellmanKeyAgreement>(
+        sealedSeed: Data, prekeyID: Data, prekey: Key
+    ) throws -> MLKEM1024.PrivateKey where Key.PublicKey == P256.KeyAgreement.PublicKey {
+        guard let point = PQForwardSecrecy.SeedWrap.ephemeralPoint(in: sealedSeed) else {
+            throw PQForwardSecrecy.SeedWrap.Failure.malformed
+        }
+        // Refused before the ECDH: against G or -G it would be a function of the public key alone (Bug 171).
+        guard !PQForwardSecrecy.SeedWrap.hasGeneratorX(point) else {
+            throw PQForwardSecrecy.SeedWrap.Failure.generatorRefused
+        }
+        var ecdh = try Self.ecdhOutput(prekey, with: try P256.KeyAgreement.PublicKey(x963Representation: point))
+        defer { ecdh.resetBytes(in: ecdh.startIndex..<ecdh.endIndex) }
+
+        var seed = try PQForwardSecrecy.SeedWrap.open(
+            stored: sealedSeed, ecdhOutput: ecdh, prekeyPublicKey: prekey.publicKey.x963Representation, prekeyID: prekeyID
+        )
+        defer { seed.resetBytes(in: seed.startIndex..<seed.endIndex) }
+        return try MLKEM1024.PrivateKey(seedRepresentation: seed, publicKey: nil)
+    }
+
+    /// The encapsulation key of a sealed seed, as a pending batch sends it.
+    @available(iOS 26, *)
+    nonisolated static func kemPublicKey<Key: DiffieHellmanKeyAgreement>(
+        sealedSeed: Data, prekeyID: Data, prekey: Key
+    ) throws -> Data where Key.PublicKey == P256.KeyAgreement.PublicKey {
+        try Self.kemPrivateKey(sealedSeed: sealedSeed, prekeyID: prekeyID, prekey: prekey).publicKey.rawRepresentation
+    }
+
+    /// `makeKEMHalf` for a prekey held as an Enclave blob, which is how the record holds them.
+    @available(iOS 26, *)
+    nonisolated static func makeKEMHalf(forBlob blob: Data, prekeyID: Data) throws -> KEMHalf {
+        try Self.makeKEMHalf(for: try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob), prekeyID: prekeyID)
+    }
+
+    /// `kemPublicKey` for a prekey held as an Enclave blob.
+    @available(iOS 26, *)
+    nonisolated static func kemPublicKey(sealedSeed: Data, prekeyID: Data, blob: Data) throws -> Data {
+        try Self.kemPublicKey(
+            sealedSeed: sealedSeed, prekeyID: prekeyID,
+            prekey: try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)
+        )
+    }
+
+    // MARK: Private
+
+    private nonisolated static func randomSeed() throws -> Data {
+        var bytes = [UInt8](repeating: 0, count: PQForwardSecrecy.SeedWrap.seedSize)
+        defer { for index in bytes.indices { bytes[index] = 0 } }
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw Manager.PrekeySecretsManager.PrekeyError.randomFailed
+        }
+        return Data(bytes)
+    }
+
+    /// The 32-byte ECDH output, which the caller clears.
+    private nonisolated static func ecdhOutput<Key: DiffieHellmanKeyAgreement>(
+        _ key: Key, with peer: P256.KeyAgreement.PublicKey
+    ) throws -> Data where Key.PublicKey == P256.KeyAgreement.PublicKey {
+        try key.sharedSecretFromKeyAgreement(with: peer).withUnsafeBytes { Data($0) }
     }
 }

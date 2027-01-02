@@ -36,12 +36,14 @@ struct ContactsV2: View {
     /// The contact whose details open with the cursor in compose.
     @State private var focusComposeFor: String?
     @State private var importingCardFile = false
+    @State private var browsingContacts = false
     @State private var cardImportData: CardImportData?
     @State private var cardFileError = false
 
     @State private var searchText        = ""
     @State private var showGroups         = false
     @State private var creatingNewContact = false
+    @State private var showingTrustCheck  = false
     @State private var creatingNewGroup   = false
 
     @AppStorage("showFingerprints")  private var showFingerprints  = false
@@ -150,10 +152,7 @@ struct ContactsV2: View {
                         if listing.visible.isEmpty {
                             Section {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    if #available(iOS 18.0, *) {
-                                        Text("Use the search field to import a contact from your device.")
-                                    }
-                                    Text("Tap **+** to create a new contact.")
+                                    Text("Tap **+** to create a new contact or to browse the contacts on your device.")
                                 }
                                 .font(.body)
                                 .padding(.vertical, 4)
@@ -186,20 +185,17 @@ struct ContactsV2: View {
                     .background(Color(.systemGroupedBackground))
                 }
                 .onChange(of: self.showGroups) { _, _ in self.searchText = "" }
-                
-                if #available(iOS 18.0, *), !self.showGroups {
-                    ContactAccessButton(queryString: self.searchText) { identifiers in
-                        self.fetchContacts(with: identifiers)
-                    }
-                    
-                    .contactAccessButtonCaption(.phone)
-                    .contactAccessButtonStyle(ContactAccessButton.Style(imageWidth: 30))
-                    .padding()
-                }
             }
             .searchable(text: self.$searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: self.showGroups ? "Find a group…" : "Find a contact…")
             .autocorrectionDisabled()
             .toolbar {
+                // The same button at every depth: it reads no state, and the picker behind it filters like this list.
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { self.showingTrustCheck = true } label: {
+                        Label("Help", systemImage: "cross.fill")
+                    }
+                    .tint(Color.occultaDanger)
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if self.showGroups {
                         Button { self.creatingNewGroup = true } label: {
@@ -210,6 +206,9 @@ struct ContactsV2: View {
                             Button { self.creatingNewContact = true } label: {
                                 Label("New contact", systemImage: "person.badge.plus")
                             }
+                            Button { self.browsingContacts = true } label: {
+                                Label("Import contact", systemImage: "person.crop.rectangle.stack")
+                            }
                             Button { self.importingCardFile = true } label: {
                                 Label("Import card", systemImage: "square.and.arrow.down")
                             }
@@ -219,11 +218,20 @@ struct ContactsV2: View {
                     }
                 }
             }
+            .sheet(isPresented: self.$showingTrustCheck) {
+                TrustCheckSheetV2(profile: nil)
+            }
             .sheet(isPresented: self.$creatingNewContact) {
                 Contact.FormV2()
             }
             .sheet(isPresented: self.$creatingNewGroup) {
                 Group.FormV3()
+            }
+            .sheet(isPresented: self.$browsingContacts) {
+                ContactPicker { contacts in
+                    self.browsingContacts = false
+                    self.importPicked(contacts)
+                }
             }
             .sheet(item: self.$cardImportData) { card in
                 CardImportSheet(data: card.data) { request in
@@ -232,7 +240,9 @@ struct ContactsV2: View {
                 }
             }
             .fileImporter(isPresented: self.$importingCardFile, allowedContentTypes: [.data]) { result in
-                self.loadCardFile(result)
+                guard case .success(let url) = result else { return }
+                self.cardImportData = CardImportData(file: url)
+                self.cardFileError = self.cardImportData == nil
             }
             .alert(IntroCardCopy.notACard.label, isPresented: self.$cardFileError) {
                 Button("OK") { }
@@ -250,6 +260,7 @@ struct ContactsV2: View {
             }
             .navigationDestination(for: String.self) { identifier in
                 Contact.DetailsV2(identifier: identifier, focusCompose: identifier == self.focusComposeFor)
+                    .environment(\.openContact, self.open)
             }
             .navigationDestination(for: UUID.self) { groupID in
                 GroupDetailV3(groupID: groupID)
@@ -282,35 +293,13 @@ struct ContactsV2: View {
         self.path.append(request.identifier)
     }
 
-    /// Reads the picked file, which has to be a card to open the import sheet. A card is a fixed size, so
-    /// anything else is refused without being read.
-    private func loadCardFile(_ result: Result<URL, Error>) {
-        guard case .success(let url) = result else { return }
-
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-
-        guard
-            (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == IntroductionCard.byteCount,
-            let data = try? Data(contentsOf: url),
-            IntroductionCard.recognize(data) != nil
-        else {
-            self.cardFileError = true
-            return
-        }
-        self.cardImportData = CardImportData(data: data)
-    }
-
-    private func fetchContacts(with identifiers: [String]) {
+    private func importPicked(_ contacts: [CNContact]) {
+        guard !contacts.isEmpty else { return }
         do {
-            let request = CNContactFetchRequest(keysToFetch: self.contactManager.keys)
-            request.predicate = CNContact.predicateForContacts(withIdentifiers: identifiers)
-            var batch = [CNContact]()
-            try CNContactStore().enumerateContacts(with: request) { contact, _ in batch.append(contact) }
-            try self.contactManager.createContacts(from: batch, currentDepth: self.security.currentDepth)
+            try self.contactManager.importPicked(contacts, currentDepth: self.security.currentDepth)
         } catch {
             #if DEBUG
-            debugPrint("fetchContacts error: \(error.localizedDescription)")
+            debugPrint("importPicked error: \(error.localizedDescription)")
             #endif
         }
     }
@@ -320,6 +309,30 @@ struct ContactsV2: View {
 struct CardImportData: Identifiable {
     let id = UUID()
     let data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    /// Reads a picked file, which has to be a card to open the import sheet. A card is a fixed size, so anything
+    /// else is refused without being read.
+    init?(file url: URL) {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+        guard
+            (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == IntroductionCard.byteCount,
+            let data = try? Data(contentsOf: url),
+            IntroductionCard.recognize(data) != nil
+        else { return nil }
+
+        self.data = data
+    }
+}
+
+extension EnvironmentValues {
+    /// Opens a contact's details from the contacts list, as after importing a card from a contact's details.
+    @Entry var openContact: (ContactOpenRequest) -> Void = { _ in }
 }
 
 // MARK: - Contact Row

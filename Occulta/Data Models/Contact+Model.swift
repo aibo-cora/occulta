@@ -213,6 +213,100 @@ extension Contact {
     }
 }
 
+// MARK: - Emptying
+
+extension Contact.Profile {
+    /// Empties the phone, email, address and web address rows in place. For rows about to be unlinked: each would go on
+    /// holding its sealed value, and deleting one now traps whatever still reads it through another context, as the
+    /// contact's screen does. `migrateUnlinkedContactRows` deletes them at launch (`bugs.md` Bug 254).
+    func emptyDetailRows() {
+        self.phoneNumbers?.forEach { row in
+            row.label = ""
+            row.value = ""
+        }
+        self.emailAddresses?.forEach { row in
+            row.label = ""
+            row.value = ""
+        }
+        self.postalAddresses?.forEach { row in
+            row.label = ""
+            row.street = ""
+            row.city = ""
+            row.state = ""
+            row.postalCode = ""
+            row.country = ""
+            row.isoCountryCode = ""
+        }
+        self.urlAddresses?.forEach { row in
+            row.label = ""
+            row.value = ""
+        }
+    }
+
+    /// Whether the row still holds anything `empty(replacingIdentifierWith:)` would remove.
+    var holdsDetails: Bool {
+        let birthday: String = self.birthday ?? ""
+        let text: [String] = [
+            self.givenName, self.familyName, self.middleName, self.namePrefix, self.nameSuffix, self.nickname,
+            self.organizationName, self.departmentName, self.jobTitle,
+            self.phoneticGivenName, self.phoneticMiddleName, self.phoneticFamilyName, self.note, birthday
+        ]
+        let blobs: [Data?] = [self.imageData, self.thumbnailImageData, self.signedAttributes, self.maxBundleVersion]
+        // One count to a line: added up in one expression they are too slow for Xcode 26.2 to type-check.
+        var rows: Int = self.phoneNumbers?.count ?? 0
+        rows += self.emailAddresses?.count ?? 0
+        rows += self.postalAddresses?.count ?? 0
+        rows += self.urlAddresses?.count ?? 0
+        rows += self.contactPublicKeys?.count ?? 0
+
+        return text.contains { !$0.isEmpty } || blobs.contains { $0 != nil } || rows > 0
+    }
+
+    /// Removes everything that says who a deleted contact was, keys included. The row stays, so the number of contacts
+    /// on disk doesn't change (`bugs.md` Bug 255).
+    ///
+    /// The identifier goes too: an imported contact's is its address-book entry's, which names the person. The sealed
+    /// fixed-width columns (depth stamps, prekey, card and challenge state) are left to the caller.
+    func empty(replacingIdentifierWith identifier: String) {
+        self.identifier = identifier
+
+        self.givenName = ""
+        self.familyName = ""
+        self.middleName = ""
+        self.namePrefix = ""
+        self.nameSuffix = ""
+        self.nickname = ""
+        self.organizationName = ""
+        self.departmentName = ""
+        self.jobTitle = ""
+        self.phoneticGivenName = ""
+        self.phoneticMiddleName = ""
+        self.phoneticFamilyName = ""
+        self.note = ""
+        self.birthday = nil
+        self.imageData = nil
+        self.thumbnailImageData = nil
+        self.signedAttributes = nil
+        self.maxBundleVersion = nil
+
+        self.emptyDetailRows()
+        self.phoneNumbers = []
+        self.emailAddresses = []
+        self.postalAddresses = []
+        self.urlAddresses = []
+
+        // Emptied and unlinked like the rows above. The pairing state is left as the caller sealed it.
+        self.contactPublicKeys?.forEach { key in
+            key.material = nil
+            key.owner = Data()
+            key.acquiredAt = nil
+            key.expiredOn = nil
+            key.quantumKeyMaterialEncrypted = nil
+        }
+        self.contactPublicKeys = []
+    }
+}
+
 // MARK: - Depth visibility
 
 extension Contact.Profile {
@@ -316,6 +410,12 @@ extension Contact.Profile {
         
         init(label: String = "home", street: String, city: String, state: String, postalCode: String, country: String, isoCountryCode: String) {
             self.label = label
+            self.street = street
+            self.city = city
+            self.state = state
+            self.postalCode = postalCode
+            self.country = country
+            self.isoCountryCode = isoCountryCode
         }
         
         convenience init(from labeled: CNLabeledValue<CNMutablePostalAddress>) {

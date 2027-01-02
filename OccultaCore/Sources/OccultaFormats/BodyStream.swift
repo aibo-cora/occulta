@@ -339,7 +339,25 @@ public enum BodyStream {
 
         /// `u32(M) ‖ manifest`. Throws if the manifest is empty or over 16 MiB: a sender refuses the send.
         public static func frame(payload: OccultaBundle.SealedPayload) throws -> Data {
-            let manifest = try WireHandle.encode(payload: payload)
+            try Self.frame(manifest: try WireHandle.encode(payload: payload))
+        }
+
+        /// `frame(payload:)` with filler after the message, which brings the whole plaintext, the `streamedLength` bytes
+        /// of files that follow included, to one of `BundlePadding`'s sizes. `manifest_length` counts the filler.
+        ///
+        /// The filler stops at 16 MiB, so a message that could be sent without it still is. The length is then that
+        /// limit and the files, which says nothing about the hidden part either.
+        public static func framePadded(payload: OccultaBundle.SealedPayload, streamedLength: UInt64) throws -> Data {
+            var manifest = try WireHandle.encode(payload: payload)
+            let wanted = BundlePadding.fillerLength(
+                hidden: Self.prefixLength + manifest.count - payload.message.count,
+                visible: UInt64(payload.message.count) + streamedLength
+            )
+            manifest.append(try BundlePadding.filler(min(wanted, BodyStream.maxManifestLength - manifest.count)))
+            return try Self.frame(manifest: manifest)
+        }
+
+        private static func frame(manifest: Data) throws -> Data {
             guard (1...BodyStream.maxManifestLength).contains(manifest.count) else {
                 throw StreamError.manifestLengthOutOfRange
             }
