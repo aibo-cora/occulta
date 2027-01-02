@@ -303,7 +303,9 @@ extension ComposableMessage {
         @State private var decryptedImage: UIImage?  = nil
         /// The file is too large to decrypt for a thumbnail on this device (Bug 219): it is shown as any other file.
         @State private var imageTooLarge = false
-        @State private var showingShare = false
+        /// Set once the file is known to open, which opens the share sheet. Holds no plaintext.
+        @State private var export: Export?
+        @State private var exportError: String?
         @Environment(\.colorScheme) private var colorScheme
 
         var body: some View {
@@ -322,6 +324,37 @@ extension ComposableMessage {
                 self.fullScreenContent
                     .hiddenFromCapture()
                     .ignoresSafeArea()
+            }
+            .sheet(item: self.$export) { export in
+                ActivityView(activityItems: [export.provider])
+            }
+            .alert(
+                "Can't Share File",
+                isPresented: Binding(get: { self.exportError != nil }, set: { if !$0 { self.exportError = nil } })
+            ) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(self.exportError ?? "")
+            }
+        }
+
+        private struct Export: Identifiable {
+            let id = UUID()
+            let provider: UIActivityItemProvider
+        }
+
+        private func share(name: String, metadata: OccultaFormats.File.Metadata) {
+            guard let manager = self.attachmentManager, let url = self.file.url else { return }
+            let type = UTType(filenameExtension: metadata.extension ?? "bin") ?? .data
+
+            Task {
+                do {
+                    self.export = Export(provider: try await manager.shareProvider(at: url, filename: name, contentType: type))
+                } catch OccultaBundle.BundleError.tooLargeForDevice {
+                    self.exportError = "This file is too large to share from this iPhone."
+                } catch {
+                    self.exportError = "This file couldn't be opened."
+                }
             }
         }
 
@@ -411,7 +444,7 @@ extension ComposableMessage {
                 }
                 .contextMenu {
                     if case .read = self.mode {
-                        Button { self.showingShare = true } label: {
+                        Button { self.share(name: name, metadata: metadata) } label: {
                             Label("Share", systemImage: "square.and.arrow.up")
                         }
                     }
@@ -419,13 +452,6 @@ extension ComposableMessage {
                         Button(role: .destructive, action: onDelete) {
                             Label("Delete", systemImage: "trash")
                         }
-                    }
-                }
-                .sheet(isPresented: self.$showingShare) {
-                    if let manager = self.attachmentManager, let url = self.file.url {
-                        let ext  = metadata.extension ?? "jpg"
-                        let type = UTType(filenameExtension: ext) ?? .image
-                        ActivityView(activityItems: [manager.shareProvider(at: url, filename: name, contentType: type)])
                     }
                 }
 
@@ -465,7 +491,7 @@ extension ComposableMessage {
                 .onDisappear { self.videoPlayer = nil; self.isPlaying = false }
                 .contextMenu {
                     if case .read = self.mode {
-                        Button { self.showingShare = true } label: {
+                        Button { self.share(name: name, metadata: metadata) } label: {
                             Label("Share", systemImage: "square.and.arrow.up")
                         }
                     }
@@ -473,14 +499,6 @@ extension ComposableMessage {
                         Button(role: .destructive, action: onDelete) {
                             Label("Delete", systemImage: "trash")
                         }
-                    }
-                }
-                .sheet(isPresented: self.$showingShare) {
-                    if let manager = self.attachmentManager {
-                        let ext  = metadata.extension ?? "mov"
-                        let type = UTType(filenameExtension: ext) ?? .movie
-                        
-                        ActivityView(activityItems: [manager.shareProvider(at: url, filename: name, contentType: type)])
                     }
                 }
 
@@ -515,7 +533,7 @@ extension ComposableMessage {
             .clipShape(RoundedRectangle(cornerRadius: 18))
             .contextMenu {
                 if case .read = self.mode, self.file.url != nil {
-                    Button { self.showingShare = true } label: {
+                    Button { self.share(name: name, metadata: metadata) } label: {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                 }
@@ -523,13 +541,6 @@ extension ComposableMessage {
                     Button(role: .destructive, action: onDelete) {
                         Label("Delete", systemImage: "trash")
                     }
-                }
-            }
-            .sheet(isPresented: self.$showingShare) {
-                if let manager = self.attachmentManager, let url = self.file.url {
-                    let ext  = metadata.extension ?? "bin"
-                    let type = UTType(filenameExtension: ext) ?? .data
-                    ActivityView(activityItems: [manager.shareProvider(at: url, filename: name, contentType: type)])
                 }
             }
         }
