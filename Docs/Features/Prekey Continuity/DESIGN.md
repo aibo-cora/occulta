@@ -646,7 +646,7 @@ replaced. 17a is unchanged: the identity key stays in the keychain.
 
 | Observer | Today | After |
 |---|---|---|
-| Holds the `.occ` files | Sees which bundles are long-term: the first message, ~1 in 16, challenges | Long-term only to or from older builds, and before the first reply for a pairing made with a 2.0.0 phone (every new contact until 2.0.1, §3.2). Last-resort bundles look like one-time ones. With §3.4(a), challenges don't stand out by key; they still do by size (Bug 167, open). |
+| Holds the `.occ` files | Sees which bundles are long-term: the first message, ~1 in 16, challenges | Long-term only to or from older builds, and before the first reply for a pairing made with a 2.0.0 phone (every new contact until 2.0.1, §3.2). Last-resort bundles look like one-time ones. With §3.4(a), challenges don't stand out by key; they did by size until 2.1.0, and in the old format still do (Bug 167). |
 | Images the keychain | ~15 keys per contact plus an unbounded number of leftovers (Bug 156), each with a creation date | No prekey items once legacy keys retire (D9) |
 | Images the device repeatedly | Keys disappear as messages are read | Rows change, covered by step 4 as any other write (D9) |
 | Coerces an unlock at a duress depth | Sees the forward-secrecy indicator for contacts at that depth | The same. The indicator must not depend on depth. |
@@ -1094,8 +1094,8 @@ names (messages before a new contact's first reply) is closed for pairings betwe
 accepted, for a pairing where either phone was on 2.0.0. Found since, and **open, needing a decision**, though none blocks a
 stage:
 - **Bug 156's residual:** a key whose message was lost stays until the contact moves to a newer batch.
-- **Bug 167:** an identity challenge in the old format is recognisable by its size. In the group format this is fixed from
-  2.1.0 (§3.4).
+- **Bug 167:** an identity challenge in the old format is recognisable by its size. That is what any contact not recorded
+  at 2.0.0 or later gets, one whose version isn't known included. In the group format this is fixed from 2.1.0 (§3.4).
 - **Bug 243:** the exchange's first batch is readable by a relay that forwards it unchanged, so the bundles sealed
   to that batch can be matched (§3.2).
 - **Making 2.0.0 the minimum sender** (Bug 165): refusing every group bundle without a body digest, which

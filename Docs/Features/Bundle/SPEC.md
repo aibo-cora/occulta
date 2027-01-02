@@ -170,8 +170,19 @@ until it passes 16 KiB, which ordinary metadata doesn't.
 **Readers ignore bytes after the message.** Every release since 1.8.2 does, so the filler needs no version, tier or
 negotiation. A reader must never require the message to end the payload.
 
-Not filled: a bundle to a contact on a build before 1.9.0, and an old-format identity challenge. The slots (§4.4) aren't
-filled either, so their lengths still vary with what they carry.
+**Not filled.** Only the group format is filled, so the sender's choice of format (§6) decides. These still go out at
+their own length:
+
+- **A bundle to a contact on a build before 1.9.0.**
+- **A bundle to a contact whose version isn't known**, because none is recorded or the record can't be read. It is sent
+  as if to the oldest build, whatever the contact runs. None is recorded when the pairing was made in the form used
+  before 2.0.1 and no message from the contact has been opened since (§6.4). Card conversations are the exception: they
+  always use the group format, so they are filled.
+- **An identity challenge or response to a contact not recorded at 2.0.0 or later**, which includes both groups above.
+  To a contact recorded from 1.9.0 to 1.11.x, messages are filled and challenges aren't.
+
+This is open (`bugs.md` Bug 167). The slots (§4.4) aren't filled for anyone, so their lengths still vary with what they
+carry.
 
 ### 4.3 Basket
 
@@ -298,6 +309,11 @@ v4 ships in app version `1.8.2`. `.groupCapable` (`0x05`) signals that the conta
 ### 6.4 Convergence
 
 The first message to a contact with no stored version always uses v3fs. After the first successful decryption of a reply, the stored version is updated. All subsequent messages use the negotiated format. Convergence takes at most one round trip.
+
+Since 2.0.1 a pairing can record the version itself: when both phones send their first prekeys in the exchange, each
+records the other at the 2.0.1 tier, and the first message already uses the group format
+(`ContactManager.installPairingPrekeys`). A pairing made without them records nothing and converges as above. Until the
+contact's first message is opened, that contact's bundles aren't filled (§4.2.2).
 
 ---
 

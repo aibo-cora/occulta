@@ -13865,8 +13865,23 @@ characters now have one body length (Bundle SPEC §4.2.2, `BundlePadding`). The 
 
 ### What remains
 
-- **The old format.** A challenge to a contact below `.bodyDigestCapable` still uses `sealIdentityBundle`, which isn't
-  filled. It ends when the contact updates.
+- **Challenges in the old format.** A challenge or response to a contact not recorded at `.bodyDigestCapable` (2.0.0)
+  still uses `sealIdentityBundle`, which isn't filled. That covers:
+  - *Contacts recorded from 1.9.0 to 1.11.x.* Their messages use the group format and are filled, so a challenge
+    differs from them in format as well as size.
+  - *Contacts on a build before 1.9.0, and contacts whose version isn't known* (none recorded, or a record that can't be
+    read). Their messages use an old format too. Where one is sealed with the long-term key, as a challenge is, and in
+    the same format, only the size tells them apart.
+- **Messages in the old format.** *Added 2027-01-02; the Bundle SPEC had left out the second group.* `encryptBundle` fills
+  only the group format, so messages to contacts on a build before 1.9.0, or with no known version, also keep their own
+  length. No version is known for a contact paired in the form used before 2.0.1 until we open a message from that
+  contact, even one who runs the newest build.
+- **When it ends.** When we open a message that says the contact's build is new enough, not when the contact updates.
+  Meeting again also ends it, if both phones send their first prekeys in the exchange.
+- **Possible fix, not decided.** The old format's body is JSON, and JSON decoders skip spaces after the value, so trailing
+  spaces could fill it without a format change. (Messages to 1.8.2 through 1.8.x have a binary body, whose readers
+  already ignore filler.) That would hide a challenge's size among old-format messages. It would not hide one sent to
+  a contact on 1.9.0 to 1.11.x, where the format itself shows. A filled file must first be opened on an old build.
 - **The slots.** Their lengths aren't filled. A challenge's slot is built like a message's to the same contact, so this
   doesn't tell the two apart.
 
